@@ -1,4 +1,11 @@
 build/
-.vscode
-.VSCodeCounter/
-.cache/
+CMakeFiles/
+CMakeCache.txt
+Makefile
+cmake_install.cmake
+FileSystem
+MyFileSystem
+process_shared
+.vscode/
+.DS_Store
+Thumbs.db
