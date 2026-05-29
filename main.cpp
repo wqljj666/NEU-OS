@@ -28,18 +28,20 @@ void MainPage()  // 主页信息
 {
   PRINT_FONT_YEL;
   cout << "--------------------------command list-----------------------------\n";
-  cout << "---close file_name----------------关闭文件\n";
-  cout << "---create file_name---------------建立文件\n";
+  cout << "---close file_path----------------关闭文件\n";
+  cout << "---chmod file_path mode-----------修改文件权限(r/w/rw)\n";
+  cout << "---create file_path---------------建立文件(支持路径)\n";
+  cout << "---createw file_path content------建立文件并写入内容(支持路径)\n";
   cout << "---deldir director_name-----------删除文件夹\n";
   cout << "---delfile file_name--------------删除文件\n";
   cout << "---dir----------------------------显示当前目录中的目录和文件\n";
-  cout << "---cd dir_name -------------------改变当前目录\n";
-  cout << "---mkdir director_name------------建立目录\n";
-  cout << "---open file_name-----------------打开文件\n";
-  cout << "---read file_name-----------------读文件\n";
+  cout << "---cd dir_path -------------------改变当前目录(支持路径)\n";
+  cout << "---mkdir dir_path-----------------建立目录(支持路径)\n";
+  cout << "---open file_path-----------------打开文件\n";
+  cout << "---read file_path-----------------读文件(支持路径)\n";
   cout << "---rename old_name new_name-------重命名\n";
-  cout << "---append file_name content-------追加文件\n";
-  cout << "---write file_name pos content----写文件\n";
+  cout << "---append file_path content-------追加文件(支持路径)\n";
+  cout << "---write file_path pos content----写文件(支持路径)\n";
   cout << "---link src_file dst_file---------链接文件\n";
   cout << "---move src_file dst_dir----------移动文件\n";
   cout << "---copy name des_director_name----复制文件到目录\n";
@@ -134,6 +136,10 @@ int main() {
     sem_wait(&mutex->mutex);
     if (command == "help") {
       MainPage();
+    } else if (command == "chmod") {
+      string mode;
+      cin >> param >> mode;
+      ChmodFile(param.c_str(), mode.c_str());
     } else if (command == "link") {
       string src, dst;
       cin >> src >> dst;
@@ -145,16 +151,14 @@ int main() {
       ShowDir();
     } else if (command == "cd") {
       cin >> param;
-      if (param == ".") {
-        ;  // do nothing.
-      } else if (param == "..") {
-        LastDir();
-      } else {
-        NextDir(param.c_str());
-      }
+      NextDir(param.c_str());
     } else if (command == "create") {
       cin >> param;
       CreateFile(param.c_str());
+    } else if (command == "createw") {
+      string content;
+      cin >> param >> content;
+      CreateWriteFile(param.c_str(), content.c_str());
     } else if (command == "delfile") {
       cin >> param;
       DeleteFile(param.c_str());
@@ -167,10 +171,14 @@ int main() {
       cin >> temp;
       int fd = Open(param.c_str());
 
-      if (GetInode(fd)->type == DIR_TYPE) {
+      if (fd <= 0) {
+        fprintf(stderr, "文件未打开或不是文件类型。\n");
+      } else if (GetInode(fd)->type == DIR_TYPE) {
         fprintf(stderr, "文件不是文件类型。\n");
+      } else if (HasWritePermission(fd) == false) {
+        fprintf(stderr, "权限不足，无法写入文件\n");
       } else {
-        Append(Open(param.c_str()), temp.size(), temp.c_str());
+        Append(fd, temp.size(), temp.c_str());
       }
     } else if (command == "write") {
       int x;
@@ -190,7 +198,11 @@ int main() {
           fprintf(stderr, "文件未打开或不是文件类型。\n");
           throw invalid_argument("Invalid file type.");
         }
-        Write(Open(param.c_str()), x, temp.size(), temp.c_str());
+        if (HasWritePermission(fd) == false) {
+          fprintf(stderr, "权限不足，无法写入文件\n");
+        } else {
+          Write(fd, x, temp.size(), temp.c_str());
+        }
       } catch (const invalid_argument &e) {
         fprintf(stderr, "错误：%s\n", e.what());
       } catch (...) {

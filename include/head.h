@@ -22,6 +22,10 @@ constexpr int MAX_FILE_SIZE =
     (MAX_FIRST_INDEX + MAX_SECOND_INDEX) * BLOCK_SIZE;  // 4239360 bytes == 4.04296875 MB
 constexpr int DIR_ENTRY_NUMBER = MAX_FIRST_INDEX * BLOCK_SIZE / sizeof(int);
 constexpr char root_path[] = "./MyFileSystem";
+constexpr int FILE_PERMISSION_READ = 1 << 30;
+constexpr int FILE_PERMISSION_WRITE = 1 << 29;
+constexpr int FILE_PERMISSION_RW = FILE_PERMISSION_READ | FILE_PERMISSION_WRITE;
+constexpr int LINK_COUNT_MASK = 0x1fffffff;
 
 enum file_type : int {
   FILE_TYPE = 0,
@@ -152,6 +156,8 @@ extern bool RemoveFile(int index);  // 从文件系统删除一个文件index，
 /* -------------------文件夹操作------------------- */
 // 创建一个文件
 extern bool CreateFile(const char *file_name);
+// 创建一个文件并从开头写入内容
+extern bool CreateWriteFile(const char *file_name, const char *content);
 // 在当前目录下打开一个文件，pos表示在目录数据项中的位置
 extern int Open(const char *file_name, int *pos = nullptr);
 // 在当前目录下打开一个文件，返回文件的索引编号，插入进open_file集合中
@@ -184,6 +190,12 @@ extern bool Move(const char *file, const char *dir);
 extern bool Copy(const char *file, const char *dir);
 // 检查一个文件是否打开
 extern bool IsOpen(int fd);
+// 检查文件是否可读
+extern bool HasReadPermission(int fd);
+// 检查文件是否可写
+extern bool HasWritePermission(int fd);
+// 修改普通文件权限
+extern bool ChmodFile(const char *file_name, const char *mode);
 /* -------------------文件夹操作------------------- */
 
 /* -------------------用户管理--------------------- */

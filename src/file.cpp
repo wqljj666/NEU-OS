@@ -60,7 +60,7 @@ int NewFile(file_type type, const char *file_name, const char *owner_name) {
   inode *n = GetInode(index);
   memset(n, 0, INODE_SIZE);
   n->type = type;
-  n->link_cnt = 1;
+  n->link_cnt = FILE_PERMISSION_RW | 1;
   n->id = index;
   n->first_index[0] = index;
   n->length = 0;

@@ -8,6 +8,7 @@
 #include <list>
 #include <set>
 #include <string>
+#include <vector>
 #include "head.h"
 #include "print.h"
 
@@ -26,7 +27,7 @@ static void init() {
 // 检查权限
 static bool check(int index = current_dir_index) {
   init();
-  return ValidateCurrent(current_dir_index);
+  return ValidateCurrent(index);
 }
 
 // 检查当前目录下是否有指定文件
@@ -51,7 +52,245 @@ static int has_file(int index, const char *file, int *pos = nullptr) {
   return ret;
 }
 
+struct PathResult {
+  bool ok = false;
+  int inode_id = -1;
+  int parent_id = -1;
+  int entry_pos = -1;
+  std::string name;
+};
+
+static std::vector<std::string> SplitPath(const char *path) {
+  std::vector<std::string> parts;
+  std::string s = path == nullptr ? "" : path;
+  std::string part;
+
+  for (char ch : s) {
+    if (ch == '/') {
+      if (part.empty() == false) {
+        parts.push_back(part);
+        part.clear();
+      }
+    } else {
+      part.push_back(ch);
+    }
+  }
+
+  if (part.empty() == false) {
+    parts.push_back(part);
+  }
+
+  return parts;
+}
+
+static int PathStartDir(const char *path) {
+  init();
+  return path != nullptr && path[0] == '/' ? GetSuperBlock()->root_dir_id : current_dir_index;
+}
+
+static PathResult ResolvePath(const char *path) {
+  PathResult result;
+  if (path == nullptr || strlen(path) == 0) {
+    fprintf(stderr, "路径为空\n");
+    return result;
+  }
+
+  int cur = PathStartDir(path);
+  result.inode_id = cur;
+  result.ok = true;
+
+  std::vector<std::string> parts = SplitPath(path);
+  for (const std::string &part : parts) {
+    if (part == ".") {
+      continue;
+    }
+
+    if (part == "..") {
+      inode *n = GetInode(cur);
+      if (n->last_dir > 0) {
+        result.parent_id = cur;
+        cur = n->last_dir;
+      }
+      result.inode_id = cur;
+      result.entry_pos = -1;
+      result.name = part;
+      continue;
+    }
+
+    inode *dir = GetInode(cur);
+    if (dir->type != DIR_TYPE) {
+      fprintf(stderr, "中间路径不是目录：%s\n", dir->file_name);
+      result.ok = false;
+      return result;
+    }
+
+    int pos = -1;
+    int next = has_file(cur, part.c_str(), &pos);
+    if (next < 0) {
+      fprintf(stderr, "路径不存在：%s\n", part.c_str());
+      result.ok = false;
+      return result;
+    }
+
+    result.parent_id = cur;
+    result.inode_id = next;
+    result.entry_pos = pos;
+    result.name = part;
+    cur = next;
+  }
+
+  return result;
+}
+
+static PathResult ResolveParentPath(const char *path) {
+  PathResult result;
+  if (path == nullptr || strlen(path) == 0) {
+    fprintf(stderr, "路径为空\n");
+    return result;
+  }
+
+  std::vector<std::string> parts = SplitPath(path);
+  if (parts.empty()) {
+    fprintf(stderr, "路径缺少文件名\n");
+    return result;
+  }
+
+  std::string name = parts.back();
+  if (name == "." || name == "..") {
+    fprintf(stderr, "被占用的目录名\n");
+    return result;
+  }
+
+  int cur = PathStartDir(path);
+  for (size_t i = 0; i + 1 < parts.size(); ++i) {
+    const std::string &part = parts[i];
+    if (part == ".") {
+      continue;
+    }
+
+    if (part == "..") {
+      inode *n = GetInode(cur);
+      if (n->last_dir > 0) {
+        cur = n->last_dir;
+      }
+      continue;
+    }
+
+    inode *dir = GetInode(cur);
+    if (dir->type != DIR_TYPE) {
+      fprintf(stderr, "中间路径不是目录：%s\n", dir->file_name);
+      return result;
+    }
+
+    int next = has_file(cur, part.c_str());
+    if (next < 0) {
+      fprintf(stderr, "路径不存在：%s\n", part.c_str());
+      return result;
+    }
+
+    if (GetInode(next)->type != DIR_TYPE) {
+      fprintf(stderr, "中间路径不是目录：%s\n", part.c_str());
+      return result;
+    }
+
+    cur = next;
+  }
+
+  result.ok = true;
+  result.parent_id = cur;
+  result.name = name;
+  result.inode_id = has_file(cur, name.c_str(), &result.entry_pos);
+  return result;
+}
+
+static inode *ResolveLink(inode *n) {
+  while (n != nullptr && n->type == LINK_TYPE) {
+    n = GetInode(n->link_inode);
+  }
+  return n;
+}
+
+static int GetLinkCount(inode *n) { return n->link_cnt & LINK_COUNT_MASK; }
+
+static void SetLinkCount(inode *n, int link_cnt) {
+  n->link_cnt = (n->link_cnt & FILE_PERMISSION_RW) | link_cnt;
+}
+
+static int GetPermission(inode *n) {
+  int permission = n->link_cnt & FILE_PERMISSION_RW;
+  return permission == 0 ? FILE_PERMISSION_RW : permission;
+}
+
+static bool CreateFileInDir(int parent_id, const char *file_name) {
+  if (ValidateCurrent(parent_id) == false) {
+    fprintf(stderr, "无权限\n");
+    return false;
+  }
+
+  if (has_file(parent_id, file_name) >= 0) {
+    fprintf(stderr, "当前目录已经有%s\n", file_name);
+    return false;
+  }
+
+  int index = NewFile(FILE_TYPE, file_name, GetCurrentUser()->user_name);
+  if (index <= 0) {
+    return false;
+  }
+
+  dirEntry entry;
+  entry.file_id = index;
+  Append(parent_id, sizeof(dirEntry), (const char *)&entry);
+  open_file.insert(index);
+  return true;
+}
+
 bool IsOpen(int fd) { return open_file.count(fd) > 0; }
+
+bool HasReadPermission(int fd) {
+  inode *n = ResolveLink(GetInode(fd));
+  return n != nullptr && (GetPermission(n) & FILE_PERMISSION_READ) != 0;
+}
+
+bool HasWritePermission(int fd) {
+  inode *n = ResolveLink(GetInode(fd));
+  return n != nullptr && (GetPermission(n) & FILE_PERMISSION_WRITE) != 0;
+}
+
+bool ChmodFile(const char *file_name, const char *mode) {
+  int fd = Open(file_name);
+  if (fd < 0) {
+    fprintf(stderr, "不存在该文件\n");
+    return false;
+  }
+
+  inode *n = ResolveLink(GetInode(fd));
+  if (n == nullptr || n->type != FILE_TYPE) {
+    fprintf(stderr, "文件不是文件类型。\n");
+    return false;
+  }
+
+  const char *current_user = GetCurrentUser()->user_name;
+  if (strcmp(current_user, "root") != 0 && strcmp(current_user, n->owner_name) != 0) {
+    fprintf(stderr, "权限不足，无法修改文件权限\n");
+    return false;
+  }
+
+  int permission = 0;
+  if (strcmp(mode, "r") == 0) {
+    permission = FILE_PERMISSION_READ;
+  } else if (strcmp(mode, "w") == 0) {
+    permission = FILE_PERMISSION_WRITE;
+  } else if (strcmp(mode, "rw") == 0) {
+    permission = FILE_PERMISSION_RW;
+  } else {
+    fprintf(stderr, "权限模式错误，仅支持 r、w、rw\n");
+    return false;
+  }
+
+  n->link_cnt = permission | GetLinkCount(n);
+  PutInode(n->id, true);
+  return true;
+}
 
 // 当前用户是否有权限访问指定 inode
 bool ValidateCurrent(int index) {
@@ -75,51 +314,49 @@ bool ReadDir(int index, int *len, int *files) {
 
 // 创建一个新文件
 bool CreateFile(const char *file_name) {
-  if (check() == false) {
-    fprintf(stderr, "无权限\n");
+  PathResult parent = ResolveParentPath(file_name);
+  if (parent.ok == false) {
     return false;
   }
 
-  if (has_file(current_dir_index, file_name) >= 0) {
-    fprintf(stderr, "当前目录已经有%s\n", file_name);
+  return CreateFileInDir(parent.parent_id, parent.name.c_str());
+}
+
+bool CreateWriteFile(const char *file_name, const char *content) {
+  PathResult parent = ResolveParentPath(file_name);
+  if (parent.ok == false) {
     return false;
   }
 
-  if (strcmp(file_name, ".") == 0 || strcmp(file_name, "..") == 0) {
-    fprintf(stderr, "被占用的目录名\n");
+  if (parent.inode_id >= 0) {
+    fprintf(stderr, "文件已存在\n");
     return false;
   }
 
-  int index = NewFile(FILE_TYPE, file_name, GetCurrentUser()->user_name);
-  if (index <= 0) {
+  if (CreateFileInDir(parent.parent_id, parent.name.c_str()) == false) {
     return false;
   }
-  dirEntry entry;
-  entry.file_id = index;
 
-  // 把新文件添加到当前目录
-  Append(current_dir_index, sizeof(dirEntry), (const char *)&entry);
-  open_file.insert(index);
+  int fd = Open(file_name);
+  if (fd <= 0) {
+    return false;
+  }
+
+  Write(fd, 0, strlen(content), content);
   return true;
 }
 
 // 获取当前目录下的指定文件的index，pos表示目录中的位置
 int Open(const char *file_name, int *pos) {
-  int fd = has_file(current_dir_index, file_name, pos);
-
-  if (strcmp(file_name, ".") == 0) {
-    return current_dir_index;
-  }
-
-  if (strcmp(file_name, "..") == 0) {
-    return GetInode(current_dir_index)->last_dir;
-  }
-
-  if (fd < 0) {
-    fprintf(stderr, "当前目录没有此文件\n");
+  PathResult result = ResolvePath(file_name);
+  if (result.ok == false) {
     return -1;
   }
-  return fd;
+
+  if (pos != nullptr) {
+    *pos = result.entry_pos;
+  }
+  return result.inode_id;
 }
 
 int OpenFile(const char *file_name) {
@@ -177,9 +414,13 @@ bool DeleteFile(const char *file_name) {
   bool need_del = false;
   if (n->type == LINK_TYPE) {
     nn = GetInode(n->link_inode);
-    need_del = (--nn->link_cnt == 0);
+    int link_cnt = GetLinkCount(nn) - 1;
+    SetLinkCount(nn, link_cnt);
+    need_del = link_cnt == 0;
   } else {
-    need_del = (--n->link_cnt == 0);
+    int link_cnt = GetLinkCount(n) - 1;
+    SetLinkCount(n, link_cnt);
+    need_del = link_cnt == 0;
   }
 
   dirEntry entry;
@@ -306,45 +547,49 @@ bool DeleteDir(const char *dir_name) {
 }
 
 bool CreateDir(const char *dir_name) {
-  if (check() == false) {
+  PathResult parent = ResolveParentPath(dir_name);
+  if (parent.ok == false) {
+    return false;
+  }
+
+  if (check(parent.parent_id) == false) {
     fprintf(stderr, "无权限\n");
     return false;
   }
 
-  if (has_file(current_dir_index, dir_name) >= 0) {
+  if (parent.inode_id >= 0) {
     fprintf(stderr, "目录下已存在相同名字\n");
     return false;
   }
 
-  if (strcmp(dir_name, ".") == 0 || strcmp(dir_name, "..") == 0) {
-    fprintf(stderr, "被占用的目录名\n");
-    return false;
-  }
-
-  int fd = NewFile(DIR_TYPE, dir_name, GetCurrentUser()->user_name);
+  int fd = NewFile(DIR_TYPE, parent.name.c_str(), GetCurrentUser()->user_name);
   if (fd < 0) {
     return false;
   }
 
   // 创建文件夹。
   inode *n = GetInode(fd);
-  n->last_dir = current_dir_index;
+  n->last_dir = parent.parent_id;
 
   dirEntry entry;
   entry.file_id = fd;
-  Append(current_dir_index, sizeof(dirEntry), (const char *)&entry);
+  Append(parent.parent_id, sizeof(dirEntry), (const char *)&entry);
   PutInode(n->id, true);
   return true;
 }
 
 bool NextDir(const char *dir_name) {
-  int fd = has_file(current_dir_index, dir_name);
-  if (fd < 0 || GetInode(fd)->type != DIR_TYPE) {
-    fprintf(stderr, "无此目录\n");
+  PathResult result = ResolvePath(dir_name);
+  if (result.ok == false) {
     return false;
   }
 
-  current_dir_index = fd;
+  if (GetInode(result.inode_id)->type != DIR_TYPE) {
+    fprintf(stderr, "路径不是目录\n");
+    return false;
+  }
+
+  current_dir_index = result.inode_id;
   return true;
 }
 
@@ -384,7 +629,7 @@ void ShowDir() {
       PRINT_FONT_RED;
       fprintf(stdout, "[owner]%s [size]%d [inode]%d [link]%d\n", n->owner_name,
               (nn != nullptr ? nn->length : n->length), n->id,
-              (nn != nullptr ? nn->link_cnt : n->link_cnt));
+              GetLinkCount(nn != nullptr ? nn : n));
       PRINT_FONT_BLA;
     }
   }
@@ -663,6 +908,11 @@ void ReadFile(const char *file) {
 
   if (IsOpen(fd) == false) {
     fprintf(stderr, "未打开\n");
+    return;
+  }
+
+  if (HasReadPermission(fd) == false) {
+    fprintf(stderr, "权限不足，无法读取文件\n");
     return;
   }
 
