@@ -10,6 +10,21 @@
 // 通过在用户信息中添加一个parent字段来实现。
 userEntry user_info;
 
+static int group_info_id() {
+  inode *root = GetInode(GetSuperBlock()->root_dir_id);
+  int len = root->length / sizeof(dirEntry);
+
+  for (int i = 0; i < len; ++i) {
+    dirEntry entry;
+    ReadEntry(root->id, i, sizeof(entry), (char *)&entry);
+    if (entry.file_id > 0 && strcmp(entry.file_name, "group_info") == 0) {
+      return entry.file_id;
+    }
+  }
+
+  return -1;
+}
+
 static bool get_parent(const char *worker, char *buf) {
   inode *n = GetInode(GetSuperBlock()->user_info_id);
   int len = n->length / sizeof(userEntry);
@@ -210,4 +225,147 @@ bool ShowUsers() {
   }
 
   return true;
+}
+
+bool GroupAdd(const char *name) {
+  int gid = group_info_id();
+  if (gid <= 0) {
+    fprintf(stderr, "组信息不存在\n");
+    return false;
+  }
+
+  if (strlen(name) >= MAX_NAME_LENGTH) {
+    fprintf(stderr, "组名过长\n");
+    return false;
+  }
+
+  inode *n = GetInode(gid);
+  int len = n->length / sizeof(groupEntry);
+  for (int i = 0; i < len; ++i) {
+    groupEntry entry;
+    ReadEntry(gid, i, sizeof(entry), (char *)&entry);
+    if (strlen(entry.user_name) == 0 && strcmp(entry.group_name, name) == 0) {
+      fprintf(stderr, "该组已存在\n");
+      return false;
+    }
+  }
+
+  groupEntry entry;
+  memset(&entry, 0, sizeof(entry));
+  strncpy(entry.group_name, name, MAX_NAME_LENGTH - 1);
+  Append(gid, sizeof(entry), (const char *)&entry);
+  return true;
+}
+
+bool UserInGroup(const char *user, const char *group) {
+  if (strcmp(user, "root") == 0) {
+    return true;
+  }
+
+  int gid = group_info_id();
+  if (gid <= 0) {
+    return false;
+  }
+
+  inode *n = GetInode(gid);
+  int len = n->length / sizeof(groupEntry);
+  for (int i = 0; i < len; ++i) {
+    groupEntry entry;
+    ReadEntry(gid, i, sizeof(entry), (char *)&entry);
+    if (strcmp(entry.group_name, group) == 0 && strcmp(entry.user_name, user) == 0) {
+      return true;
+    }
+  }
+
+  return false;
+}
+
+bool UserModGroup(const char *user, const char *group) {
+  if (strlen(GetCurrentUser()->user_name) > 0 &&
+      strcmp(GetCurrentUser()->user_name, "root") != 0) {
+    fprintf(stderr, "无权限\n");
+    return false;
+  }
+
+  if (!Exist(user)) {
+    fprintf(stderr, "该用户不存在\n");
+    return false;
+  }
+
+  int gid = group_info_id();
+  if (gid <= 0) {
+    fprintf(stderr, "组信息不存在\n");
+    return false;
+  }
+
+  bool group_exists = false;
+  inode *n = GetInode(gid);
+  int len = n->length / sizeof(groupEntry);
+  for (int i = 0; i < len; ++i) {
+    groupEntry entry;
+    ReadEntry(gid, i, sizeof(entry), (char *)&entry);
+    if (strlen(entry.user_name) == 0 && strcmp(entry.group_name, group) == 0) {
+      group_exists = true;
+      break;
+    }
+  }
+
+  if (!group_exists) {
+    fprintf(stderr, "该组不存在\n");
+    return false;
+  }
+
+  if (UserInGroup(user, group)) {
+    return true;
+  }
+
+  groupEntry entry;
+  memset(&entry, 0, sizeof(entry));
+  strncpy(entry.group_name, group, MAX_NAME_LENGTH - 1);
+  strncpy(entry.user_name, user, MAX_NAME_LENGTH - 1);
+  Append(gid, sizeof(entry), (const char *)&entry);
+  return true;
+}
+
+bool ShowGroups() {
+  int gid = group_info_id();
+  if (gid <= 0) {
+    fprintf(stderr, "组信息不存在\n");
+    return false;
+  }
+
+  inode *n = GetInode(gid);
+  int len = n->length / sizeof(groupEntry);
+  for (int i = 0; i < len; ++i) {
+    groupEntry entry;
+    ReadEntry(gid, i, sizeof(entry), (char *)&entry);
+    if (strlen(entry.group_name) > 0) {
+      if (strlen(entry.user_name) == 0) {
+        fprintf(stdout, "[group]%s\n", entry.group_name);
+      } else {
+        fprintf(stdout, "[group]%s [user]%s\n", entry.group_name, entry.user_name);
+      }
+    }
+  }
+
+  return true;
+}
+
+const char *GetOwnerName(int index) { return GetInode(index)->owner_name; }
+
+const char *GetGroupName(int index) {
+  const char *group = GetInode(index)->owner_name + strlen(GetInode(index)->owner_name) + 1;
+  return strlen(group) > 0 ? group : GetOwnerName(index);
+}
+
+void SetGroupName(int index, const char *group) {
+  inode *n = GetInode(index);
+  size_t owner_len = strlen(n->owner_name);
+  if (owner_len + 1 >= MAX_NAME_LENGTH) {
+    return;
+  }
+
+  size_t max_group_len = MAX_NAME_LENGTH - owner_len - 2;
+  memset(n->owner_name + owner_len + 1, 0, MAX_NAME_LENGTH - owner_len - 1);
+  strncpy(n->owner_name + owner_len + 1, group, max_group_len);
 }

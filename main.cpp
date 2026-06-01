@@ -1,4 +1,5 @@
 #include <fcntl.h>
+#include <cctype>
 #include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
@@ -32,10 +33,19 @@ void MainPage()  // 主页信息
   cout << "---create file_name---------------建立文件\n";
   cout << "---deldir director_name-----------删除文件夹\n";
   cout << "---delfile file_name--------------删除文件\n";
+  cout << "---delete file_name---------------删除文件\n";
+  cout << "---unlink file_name---------------解除文件链接\n";
+  cout << "---chmod mode file_name-----------修改文件权限\n";
+  cout << "---chgrp group file_name----------修改文件所属组\n";
+  cout << "---groupadd group_name------------新增用户组\n";
+  cout << "---usermod user group-------------将用户加入组\n";
+  cout << "---groups-------------------------显示用户组\n";
+  cout << "---stat file_name-----------------显示文件inode信息\n";
+  cout << "---df/free------------------------显示文件卷空间使用情况\n";
   cout << "---dir----------------------------显示当前目录中的目录和文件\n";
   cout << "---cd dir_name -------------------改变当前目录\n";
   cout << "---mkdir director_name------------建立目录\n";
-  cout << "---open file_name-----------------打开文件\n";
+  cout << "---open file_name [r|w|rw|a]------打开文件\n";
   cout << "---read file_name-----------------读文件\n";
   cout << "---rename old_name new_name-------重命名\n";
   cout << "---append file_name content-------追加文件\n";
@@ -50,6 +60,7 @@ void MainPage()  // 主页信息
   cout << "---users--------------------------显示所有用户\n";
   cout << "---clear--------------------------清空屏幕\n";
   cout << "---load src_file dst_file---------从本地文件系统导入文件\n";
+  cout << "---format-------------------------格式化文件系统\n";
   cout << "---log----------------------------开关日志\n";
   cout << "---help---------------------------显示当前页面\n";
   PRINT_FONT_BLA;
@@ -132,6 +143,7 @@ int main() {
     string param;
 
     sem_wait(&mutex->mutex);
+    bool should_flush = true;
     if (command == "help") {
       MainPage();
     } else if (command == "link") {
@@ -154,10 +166,39 @@ int main() {
       }
     } else if (command == "create") {
       cin >> param;
-      CreateFile(param.c_str());
-    } else if (command == "delfile") {
+      string initial_content;
+      getline(cin, initial_content);
+      while (!initial_content.empty() &&
+             (initial_content.front() == ' ' || initial_content.front() == '\t')) {
+        initial_content.erase(initial_content.begin());
+      }
+      should_flush = false;
+
+      if (CreateFile(param.c_str()) && !initial_content.empty()) {
+        int fd = Open(param.c_str());
+        open_file.insert(fd);
+        open_file_mode[fd] = OPEN_WRITE;
+        Write(fd, 0, initial_content.size(), initial_content.c_str());
+        open_file.erase(fd);
+        open_file_mode.erase(fd);
+      }
+    } else if (command == "delfile" || command == "delete" || command == "unlink") {
       cin >> param;
       DeleteFile(param.c_str());
+    } else if (command == "chmod") {
+      string mode, file;
+      cin >> mode >> file;
+      char *end = nullptr;
+      long parsed = strtol(mode.c_str(), &end, 8);
+      if (end == mode.c_str() || *end != '\0' || parsed < 0 || parsed > 0777) {
+        fprintf(stderr, "权限模式错误\n");
+      } else {
+        Chmod(file.c_str(), static_cast<int>(parsed));
+      }
+    } else if (command == "chgrp") {
+      string group, file;
+      cin >> group >> file;
+      Chgrp(file.c_str(), group.c_str());
     } else if (command == "deldir") {
       cin >> param;
       DeleteDir(param.c_str());
@@ -167,10 +208,10 @@ int main() {
       cin >> temp;
       int fd = Open(param.c_str());
 
-      if (GetInode(fd)->type == DIR_TYPE) {
+      if (fd <= 0 || GetInode(fd)->type == DIR_TYPE) {
         fprintf(stderr, "文件不是文件类型。\n");
       } else {
-        Append(Open(param.c_str()), temp.size(), temp.c_str());
+        Append(fd, temp.size(), temp.c_str());
       }
     } else if (command == "write") {
       int x;
@@ -178,9 +219,19 @@ int main() {
       cin >> param >> num >> temp;
 
       try {
+        if (num.empty()) {
+          throw invalid_argument("Position must be non-negative.");
+        }
+
+        for (char c : num) {
+          if (!isdigit(static_cast<unsigned char>(c))) {
+            throw invalid_argument("Position must be non-negative.");
+          }
+        }
+
         x = atoi(num.c_str());
 
-        if (x < 0 || num.empty() || !isdigit(num.front())) {
+        if (x < 0) {
           throw invalid_argument("Position must be non-negative.");
         }
 
@@ -190,7 +241,7 @@ int main() {
           fprintf(stderr, "文件未打开或不是文件类型。\n");
           throw invalid_argument("Invalid file type.");
         }
-        Write(Open(param.c_str()), x, temp.size(), temp.c_str());
+        Write(fd, x, temp.size(), temp.c_str());
       } catch (const invalid_argument &e) {
         fprintf(stderr, "错误：%s\n", e.what());
       } catch (...) {
@@ -198,7 +249,11 @@ int main() {
       }
     } else if (command == "open") {
       cin >> param;
-      OpenFile(param.c_str());
+      string mode = "rw";
+      if (cin.peek() != '\n') {
+        cin >> mode;
+      }
+      OpenFile(param.c_str(), mode.c_str());
     } else if (command == "read") {
       cin >> param;
       ReadFile(param.c_str());
@@ -228,6 +283,21 @@ int main() {
       UserDel(name.c_str());
     } else if (command == "users") {
       ShowUsers();
+    } else if (command == "groupadd") {
+      string group;
+      cin >> group;
+      GroupAdd(group.c_str());
+    } else if (command == "usermod") {
+      string user, group;
+      cin >> user >> group;
+      UserModGroup(user.c_str(), group.c_str());
+    } else if (command == "groups") {
+      ShowGroups();
+    } else if (command == "stat") {
+      cin >> param;
+      ShowStat(param.c_str());
+    } else if (command == "df" || command == "free") {
+      ShowDiskUsage();
     } else if (command == "login") {
       string name;
       cin >> name;
@@ -240,6 +310,10 @@ int main() {
       string src, dst;
       cin >> src >> dst;
       Load(src.c_str(), dst.c_str());
+    } else if (command == "format") {
+      FormatFileSystem(root_path);
+      LogIn("root", "root");
+      cout << "文件系统已格式化，当前用户已切换为root。" << endl;
     } else if (command == "clear") {
       system("clear");
     } else if (command == "log") {
@@ -253,11 +327,13 @@ int main() {
       cout << "错误指令，请重新输入" << endl;
     }
 
-    while (1) {
-      char ch;
-      ch = getchar();
-      if (ch == '\n') {
-        break;
+    if (should_flush) {
+      while (1) {
+        char ch;
+        ch = getchar();
+        if (ch == '\n') {
+          break;
+        }
       }
     }
 

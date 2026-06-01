@@ -2,6 +2,7 @@
 #define __HEAD__
 #include <semaphore.h>
 #include <atomic>
+#include <map>
 #include <set>
 #include <string>
 
@@ -22,6 +23,12 @@ constexpr int MAX_FILE_SIZE =
     (MAX_FIRST_INDEX + MAX_SECOND_INDEX) * BLOCK_SIZE;  // 4239360 bytes == 4.04296875 MB
 constexpr int DIR_ENTRY_NUMBER = MAX_FIRST_INDEX * BLOCK_SIZE / sizeof(int);
 constexpr char root_path[] = "./MyFileSystem";
+constexpr int OPEN_READ = 1;
+constexpr int OPEN_WRITE = 2;
+constexpr int LINK_COUNT_MASK = 0xFFFF;
+constexpr int MODE_SHIFT = 16;
+constexpr int DEFAULT_FILE_MODE = 0600;
+constexpr int DEFAULT_DIR_MODE = 0755;
 
 enum file_type : int {
   FILE_TYPE = 0,
@@ -87,6 +94,7 @@ typedef struct freeBlock {
 static_assert(sizeof(freeBlock) == BLOCK_SIZE);
 
 typedef struct dirEntry {
+  char file_name[MAX_NAME_LENGTH];
   int file_id;
 } dirEntry;
 
@@ -96,6 +104,11 @@ typedef struct userEntry {
   char parent[MAX_NAME_LENGTH];
 } userEntry;
 
+typedef struct groupEntry {
+  char group_name[MAX_NAME_LENGTH];
+  char user_name[MAX_NAME_LENGTH];
+} groupEntry;
+
 typedef struct context {
   std::atomic<bool> flag;  // 是否初始化
   sem_t mutex;             // 互斥锁，保证多进程访问共享内存的安全
@@ -104,6 +117,7 @@ typedef struct context {
 /* -------------------全局变量--------------------- */
 extern int current_dir_index;  // 当前目录的索引编号 定义在directory.cpp
 extern std::set<int> open_file;  // 打开的文件集合，存储文件的索引编号 定义在directory.cpp
+extern std::map<int, int> open_file_mode;  // 打开文件模式，定义在directory.cpp
 extern userEntry user_info;      // 当前用户信息 定义在user.cpp
 extern int fd;                   // 文件描述符，用于访问磁盘文件 定义在disk.cpp
 extern char *memory;             // 多进程共享内存 定义在disk.cpp
@@ -130,6 +144,7 @@ extern void PutInode(int index, bool write);     // 写入索引节点
 extern void PutSuperBlock(bool write);           // 写入超级块
 extern int AllocDataBlock();                     // 分配数据编号
 extern void ReleaseDataBlock(int index);         // 释放数据编号
+extern void ShowDiskUsage();                     // 显示文件卷空间使用情况
 // extern void FlushDisk();
 /* -------------------磁盘操作--------------------- */
 
@@ -155,7 +170,7 @@ extern bool CreateFile(const char *file_name);
 // 在当前目录下打开一个文件，pos表示在目录数据项中的位置
 extern int Open(const char *file_name, int *pos = nullptr);
 // 在当前目录下打开一个文件，返回文件的索引编号，插入进open_file集合中
-extern int OpenFile(const char *file_name);
+extern int OpenFile(const char *file_name, const char *mode = "rw");
 // 关闭一个文件，返回是否成功，从open_file集合中删除
 extern bool CloseFile(const char *file_name);
 // 删除一个文件，返回是否成功，基于 RemoveFile 实现
@@ -184,6 +199,18 @@ extern bool Move(const char *file, const char *dir);
 extern bool Copy(const char *file, const char *dir);
 // 检查一个文件是否打开
 extern bool IsOpen(int fd);
+extern bool CanRead(int fd);
+extern bool CanWrite(int fd);
+extern int GetLinkCount(int index);
+extern void SetLinkCount(int index, int count);
+extern int GetMode(int index);
+extern void SetMode(int index, int mode);
+extern bool CanReadFile(int index);
+extern bool CanWriteFile(int index);
+extern bool CanExecuteFile(int index);
+extern bool Chmod(const char *file_name, int mode);
+extern bool Chgrp(const char *file_name, const char *group);
+extern bool ShowStat(const char *file_name);
 /* -------------------文件夹操作------------------- */
 
 /* -------------------用户管理--------------------- */
@@ -197,6 +224,13 @@ extern bool UserAdd(const char *name, const char *passwd, const char *parent);
 extern bool UserDel(const char *name);
 // 显示所有用户
 extern bool ShowUsers();
+extern bool GroupAdd(const char *name);
+extern bool UserModGroup(const char *user, const char *group);
+extern bool ShowGroups();
+extern bool UserInGroup(const char *user, const char *group);
+extern const char *GetOwnerName(int index);
+extern const char *GetGroupName(int index);
+extern void SetGroupName(int index, const char *group);
 // 获取当前用户
 extern const userEntry *GetCurrentUser();
 extern bool Exist(const char *name);  // 检查用户是否存在

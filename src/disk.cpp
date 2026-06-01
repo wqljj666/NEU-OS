@@ -10,16 +10,29 @@
 
 int fd = -1;
 char *memory = nullptr;
-bool need_log = true;
+bool need_log = false;
 
 bool CloseFileSystem() {
   assert(pwrite(fd, memory, DISK_SIZE, 0) == DISK_SIZE);
+  munmap(memory, DISK_SIZE);
+  memory = nullptr;
   close(fd);
+  fd = -1;
   return true;
 }
 
 // 格式化
 bool FormatFileSystem(const char *file_name) {
+  if (memory != nullptr && memory != MAP_FAILED) {
+    munmap(memory, DISK_SIZE);
+    memory = nullptr;
+  }
+
+  if (fd >= 0) {
+    close(fd);
+    fd = -1;
+  }
+
   fd = open(file_name, O_CREAT | O_RDWR | O_TRUNC, 0b111111111);
 
   if (fd < 0) {
@@ -51,15 +64,38 @@ bool FormatFileSystem(const char *file_name) {
 
   inode *root_dir = GetInode(super->root_dir_id);
   root_dir->last_dir = -1;
-  root_dir->link_cnt = -1;
+  SetLinkCount(root_dir->id, 1);
+  SetMode(root_dir->id, DEFAULT_DIR_MODE);
 
   inode *user_info = GetInode(super->user_info_id);
-  user_info->link_cnt = -1;
+  SetLinkCount(user_info->id, 1);
+  SetMode(user_info->id, DEFAULT_FILE_MODE);
   user_info->last_dir = -1;
+  int group_info = NewFile(USER_TYPE, "group_info", "root");
+  inode *group_inode = GetInode(group_info);
+  SetLinkCount(group_inode->id, 1);
+  SetMode(group_inode->id, DEFAULT_FILE_MODE);
+  group_inode->last_dir = -1;
+  dirEntry group_entry;
+  memset(&group_entry, 0, sizeof(group_entry));
+  strncpy(group_entry.file_name, "group_info", MAX_NAME_LENGTH - 1);
+  group_entry.file_id = group_info;
+  Append(super->root_dir_id, sizeof(group_entry), (const char *)&group_entry);
 
+  current_dir_index = super->root_dir_id;
+  open_file.clear();
+  open_file_mode.clear();
   // user_info_id应该永远都在open_file中
   open_file.insert(super->user_info_id);
   UserAdd("root", "root", "root");
+  open_file.insert(group_info);
+  GroupAdd("root");
+  UserModGroup("root", "root");
+  open_file.erase(group_info);
+  for (int i = 1; i <= 8; ++i) {
+    std::string user = "usr" + std::to_string(i);
+    UserAdd(user.c_str(), user.c_str(), "root");
+  }
   assert(pwrite(fd, memory, DISK_SIZE, 0) == DISK_SIZE);
   return true;
 }
@@ -76,6 +112,7 @@ bool OpenFileSystem(const char *file_name) {
   fstat(fd, &s);
   if (s.st_size != DISK_SIZE) {
     close(fd);
+    fd = -1;
     return FormatFileSystem(file_name);
   }
 
@@ -89,6 +126,10 @@ bool OpenFileSystem(const char *file_name) {
 
   // 读取
   assert(pread(fd, memory, DISK_SIZE, 0) == DISK_SIZE);
+  current_dir_index = GetSuperBlock()->root_dir_id;
+  open_file.clear();
+  open_file_mode.clear();
+  open_file.insert(GetSuperBlock()->user_info_id);
   return true;
 }
 
@@ -191,6 +232,66 @@ void ReleaseDataBlock(int index) {
 
   PutSuperBlock(true);
   LOG("释放块%d\n", index);
+}
+
+static int CountFreeBlocks() {
+  superBlock current;
+  memcpy(&current, GetSuperBlock(), sizeof(current));
+  constexpr int max_length = (sizeof(current.stack) / sizeof(int)) - 1;
+  int count = 0;
+
+  for (int guard = 0; guard < MAX_BLOCK_NUMBER; ++guard) {
+    while (current.stack_num <= 1 && current.stack[0] != 0) {
+      int block = current.stack[0];
+      if (block <= 0 || block >= MAX_BLOCK_NUMBER) {
+        return count;
+      }
+
+      int root = current.root_dir_id;
+      int user = current.user_info_id;
+      memcpy(&current, GetBlock(block), sizeof(current));
+      current.stack_num = max_length;
+      current.root_dir_id = root;
+      current.user_info_id = user;
+
+      if (current.stack[0] >= MAX_BLOCK_NUMBER) {
+        current.stack_num = 0;
+      }
+    }
+
+    if (current.stack_num > 1 ||
+        (current.stack[0] > 0 && current.stack[0] < MAX_BLOCK_NUMBER)) {
+      int ret = current.stack[--current.stack_num];
+      if (ret <= 0 || ret >= MAX_BLOCK_NUMBER) {
+        return count;
+      }
+      ++count;
+    } else {
+      return count;
+    }
+  }
+
+  return count;
+}
+
+void ShowDiskUsage() {
+  int total = MAX_BLOCK_NUMBER - 1;
+  int free_blocks = CountFreeBlocks();
+  int used_blocks = total - free_blocks;
+  int inode_used = 0;
+
+  for (int i = 1; i < MAX_BLOCK_NUMBER; ++i) {
+    inode *n = GetInode(i);
+    if (n->id == i) {
+      ++inode_used;
+    }
+  }
+
+  fprintf(stdout, "[blocks]total%d [used]%d [free]%d [block_size]%d\n", total,
+          used_blocks, free_blocks, BLOCK_SIZE);
+  fprintf(stdout, "[inodes]total%d [used]%d [free]%d\n", MAX_INODE_NUMBER - 1, inode_used,
+          MAX_INODE_NUMBER - 1 - inode_used);
+  fprintf(stdout, "[max_file_size]%d\n", MAX_FILE_SIZE);
 }
 /*----------------------对超级块进行操作实现分配释放-----------------------------------------*/
 
