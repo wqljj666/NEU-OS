@@ -172,7 +172,7 @@ bool UserDel(const char *name) {
 
   if (index < 0) {
     fprintf(stderr, "该用户不存在\n");
-    return true;
+    return false;
   }
 
   if (strcmp(name, GetCurrentUser()->user_name) == 0) {

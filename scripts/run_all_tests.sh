@@ -14,6 +14,7 @@ tests=(
   "$SCRIPT_DIR/test_paths.sh"
   "$SCRIPT_DIR/test_tree.sh"
   "$SCRIPT_DIR/test_create_with_content.sh"
+  "$SCRIPT_DIR/test_command_feedback.sh"
   "$SCRIPT_DIR/test_text_with_spaces.sh"
   "$SCRIPT_DIR/test_unlink.sh"
   "$SCRIPT_DIR/test_open_inode_reuse.sh"

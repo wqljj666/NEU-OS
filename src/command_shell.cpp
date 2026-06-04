@@ -18,6 +18,8 @@ void printSeparator() {
   std::cout << "--------------------------------------------------------------------" << std::endl;
 }
 
+void printSuccess(const char *message) { std::cout << message << std::endl; }
+
 }  // namespace
 
 void CommandShell::showHelp() const {
@@ -134,26 +136,36 @@ bool CommandShell::executeLine(const std::string &line) {
   } else if (command == "link") {
     std::string source, destination;
     input >> source >> destination;
-    fs.link(source, destination);
+    if (fs.link(source, destination)) {
+      printSuccess("链接成功");
+    }
   } else if (command == "mkdir") {
     std::string path;
     input >> path;
-    fs.createDirectory(path);
+    if (fs.createDirectory(path)) {
+      printSuccess("目录创建成功");
+    }
   } else if (command == "dir") {
     fs.listDirectory();
   } else if (command == "tree") {
     std::string path;
     input >> path;
-    fs.printTree(path);
+    if (fs.printTree(path)) {
+      printSuccess("文件树显示完成");
+    }
   } else if (command == "cd") {
     std::string path;
     input >> path;
-    fs.changeDirectory(path);
+    if (fs.changeDirectory(path)) {
+      printSuccess("目录切换成功");
+    }
   } else if (command == "create") {
     std::string path, content;
     input >> path;
     std::getline(input, content);
-    fs.createFile(path, trimLeft(content));
+    if (fs.createFile(path, trimLeft(content))) {
+      printSuccess("文件创建成功");
+    }
   } else if (command == "delfile" || command == "delete" || command == "unlink") {
     std::string path;
     input >> path;
@@ -166,12 +178,16 @@ bool CommandShell::executeLine(const std::string &line) {
     if (end == mode.c_str() || *end != '\0' || parsed < 0 || parsed > 0777) {
       fprintf(stderr, "权限模式错误\n");
     } else {
-      fs.chmod(path, static_cast<int>(parsed));
+      if (fs.chmod(path, static_cast<int>(parsed))) {
+        printSuccess("权限修改成功");
+      }
     }
   } else if (command == "chgrp") {
     std::string group, path;
     input >> group >> path;
-    fs.chgrp(path, group);
+    if (fs.chgrp(path, group)) {
+      printSuccess("所属组修改成功");
+    }
   } else if (command == "deldir") {
     std::string path;
     input >> path;
@@ -180,7 +196,9 @@ bool CommandShell::executeLine(const std::string &line) {
     std::string path, content;
     input >> path;
     std::getline(input, content);
-    fs.appendFile(path, trimLeft(content));
+    if (fs.appendFile(path, trimLeft(content))) {
+      printSuccess("追加成功");
+    }
   } else if (command == "write") {
     std::string path, position_text, content;
     input >> path >> position_text;
@@ -189,13 +207,17 @@ bool CommandShell::executeLine(const std::string &line) {
     if (!parseNonNegative(position_text, &position)) {
       fprintf(stderr, "错误：Position must be non-negative.\n");
     } else {
-      fs.writeFile(path, position, trimLeft(content));
+      if (fs.writeFile(path, position, trimLeft(content))) {
+        printSuccess("写入成功");
+      }
     }
   } else if (command == "open") {
     std::string path, mode = "rw";
     input >> path;
     input >> mode;
-    fs.openFile(path, mode);
+    if (fs.openFile(path, mode) > 0) {
+      printSuccess("打开成功");
+    }
   } else if (command == "read") {
     std::string path;
     input >> path;
@@ -209,39 +231,55 @@ bool CommandShell::executeLine(const std::string &line) {
   } else if (command == "rename") {
     std::string source, destination;
     input >> source >> destination;
-    fs.rename(source, destination);
+    if (fs.rename(source, destination)) {
+      printSuccess("重命名成功");
+    }
   } else if (command == "copy") {
     std::string source, destination;
     input >> source >> destination;
-    fs.copy(source, destination);
+    if (fs.copy(source, destination)) {
+      printSuccess("复制成功");
+    }
   } else if (command == "useradd") {
     std::string name, password;
     input >> name >> password;
-    users.addUser(name, password, users.currentUser().user_name);
+    if (users.addUser(name, password, users.currentUser().user_name)) {
+      printSuccess("用户创建成功");
+    }
   } else if (command == "userdel") {
     std::string name;
     input >> name;
-    users.deleteUser(name);
+    if (users.deleteUser(name)) {
+      printSuccess("用户删除成功");
+    }
   } else if (command == "passwd") {
     std::string first, second;
     input >> first >> second;
     if (first.empty()) {
       fprintf(stderr, "参数不足\n");
     } else if (second.empty()) {
-      users.changePassword(users.currentUser().user_name, first);
+      if (users.changePassword(users.currentUser().user_name, first)) {
+        printSuccess("密码修改成功");
+      }
     } else {
-      users.changePassword(first, second);
+      if (users.changePassword(first, second)) {
+        printSuccess("密码修改成功");
+      }
     }
   } else if (command == "users") {
     users.showUsers();
   } else if (command == "groupadd") {
     std::string group;
     input >> group;
-    users.addGroup(group);
+    if (users.addGroup(group)) {
+      printSuccess("用户组创建成功");
+    }
   } else if (command == "usermod") {
     std::string user, group;
     input >> user >> group;
-    users.addUserToGroup(user, group);
+    if (users.addUserToGroup(user, group)) {
+      printSuccess("用户加入组成功");
+    }
   } else if (command == "groups") {
     users.showGroups();
   } else if (command == "stat") {
@@ -253,16 +291,26 @@ bool CommandShell::executeLine(const std::string &line) {
   } else if (command == "login") {
     std::string name;
     input >> name;
-    users.login(name.c_str());
+    if (users.login(name.c_str())) {
+      printSuccess("登录成功");
+    }
   } else if (command == "move") {
     std::string source, destination;
     input >> source >> destination;
-    fs.move(source, destination);
+    if (fs.move(source, destination)) {
+      printSuccess("移动成功");
+    }
   } else if (command == "load") {
     std::string source, destination;
     input >> source >> destination;
-    fs.load(source, destination);
+    if (fs.load(source, destination)) {
+      printSuccess("导入成功");
+    }
   } else if (command == "format") {
+    if (users.currentUser().user_name != std::string("root")) {
+      fprintf(stderr, "无权限\n");
+      return true;
+    }
     VolumeManager::instance().format(root_path);
     users.login("root", "root");
     std::cout << "文件系统已格式化，当前用户已切换为root。" << std::endl;
