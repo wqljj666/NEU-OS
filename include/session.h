@@ -2,6 +2,8 @@
 #define SESSION_H
 
 #include <map>
+#include <vector>
+#include "client/filesystem_models.h"
 #include "fs_types.h"
 
 class Session {
@@ -18,6 +20,7 @@ class Session {
   bool canWrite(int inode_id) const;
   void openFile(int inode_id, int mode);
   void closeFile(int inode_id);
+  std::vector<OpenFileInfo> openFiles() const;
 
   const userEntry &currentUser() const;
   void setCurrentUser(const userEntry &user);

@@ -2,6 +2,8 @@
 #define FILESYSTEM_H
 
 #include <string>
+#include <vector>
+#include "client/filesystem_models.h"
 
 class FileSystem {
  public:
@@ -13,6 +15,7 @@ class FileSystem {
   bool deleteDirectory(const std::string &path);
   bool changeDirectory(const std::string &path);
   void listDirectory();
+  bool listDirectoryEntries(std::vector<DirectoryEntryInfo> *entries) const;
 
   int inodeForPath(const std::string &path, int *entry_index = nullptr,
                    int *parent_inode = nullptr) const;
@@ -25,6 +28,7 @@ class FileSystem {
   bool appendFile(const std::string &path, const std::string &content);
   bool writeFile(const std::string &path, int position, const std::string &content);
   void readFile(const std::string &path);
+  bool readFileContent(const std::string &path, std::string *content);
 
   bool rename(const std::string &source, const std::string &destination);
   bool link(const std::string &source, const std::string &destination);
@@ -35,6 +39,7 @@ class FileSystem {
   bool chmod(const std::string &path, int mode);
   bool chgrp(const std::string &path, const std::string &group);
   bool stat(const std::string &path);
+  bool statInfo(const std::string &path, FileInfo *info);
   void showDiskUsage();
 
   std::string currentDirectoryName() const;

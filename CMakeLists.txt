@@ -10,6 +10,7 @@ if(NOT CMAKE_BUILD_TYPE)
 endif()
 
 option(ENABLE_SANITIZERS "Enable AddressSanitizer and UndefinedBehaviorSanitizer" OFF)
+option(BUILD_GUI "Build Qt Widgets GUI when Qt is available" ON)
 
 if(ENABLE_SANITIZERS)
   add_compile_options(-fsanitize=address,undefined -fno-omit-frame-pointer)
@@ -37,8 +38,39 @@ add_library(filesystem
 )
 target_include_directories(filesystem PUBLIC include)
 
+add_library(filesystem_client
+  src/client/local_filesystem_client.cpp
+  src/client/remote_filesystem_client.cpp
+)
+target_link_libraries(filesystem_client PUBLIC filesystem)
+target_include_directories(filesystem_client PUBLIC include)
+
 add_executable(FileSystem main.cpp)
 target_link_libraries(FileSystem PRIVATE filesystem)
+
+if(BUILD_GUI)
+  find_package(Qt6 QUIET COMPONENTS Widgets)
+  if(Qt6_FOUND)
+    set(QT_WIDGETS_TARGET Qt6::Widgets)
+  else()
+    find_package(Qt5 QUIET COMPONENTS Widgets)
+    if(Qt5_FOUND)
+      set(QT_WIDGETS_TARGET Qt5::Widgets)
+    endif()
+  endif()
+
+  if(QT_WIDGETS_TARGET)
+    add_executable(FileSystemUI
+      gui/main_gui.cpp
+      gui/login_dialog.cpp
+      gui/main_window.cpp
+    )
+    target_link_libraries(FileSystemUI PRIVATE filesystem_client ${QT_WIDGETS_TARGET})
+    target_include_directories(FileSystemUI PRIVATE include gui)
+  else()
+    message(STATUS "Qt Widgets not found; FileSystemUI will not be built. CLI and tests remain available.")
+  endif()
+endif()
 
 include(CTest)
 if(BUILD_TESTING)

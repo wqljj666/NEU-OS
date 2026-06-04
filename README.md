@@ -1,16 +1,34 @@
-# 东北大学操作系统课设-文件系统
-## 开发工具
-* `Linux Ubuntu`环境
-* `vscode`开发
-* `CMake`构建
-* `C++ 17`代码
-* `GCC 11.4`编译
-* `Git`版本管理
-* `clang`前端提示
-* `clang-format`统一代码风格
+# NEU-OS 文件系统 V3 UI Version
 
-## 编译与运行
-在项目根目录执行：
+这是东北大学操作系统课程设计文件系统项目的 V3 图形界面扩展版本。本版本在保留原有命令行程序 `FileSystem`、测试脚本和文件系统核心功能的基础上，新增了基于 Qt Widgets 的桌面图形界面程序 `FileSystemUI`。
+
+当前版本仍然是本地单机文件系统：同一个 `MyFileSystem` 文件卷不能被多个进程同时挂载。图形界面和命令行界面不要同时打开同一个文件卷。
+
+## 主要功能
+
+- 保留原有 CLI 命令行文件系统程序 `FileSystem`
+- 新增 Qt Widgets 图形界面程序 `FileSystemUI`
+- 支持创建、读取、写入、追加、删除、复制、移动、重命名文件
+- 支持目录创建、目录浏览、递归删除目录
+- 支持硬链接、unlink、open、close
+- 支持 `chmod`、`chgrp`、`stat`、`df/free` 等管理功能
+- 支持用户、用户组管理
+- 支持路径参数，包括绝对路径、相对路径、`.`、`..`
+- 增加 `IFileSystemClient` 抽象接口，为后续 V3.1 多端交互预留
+- 新增 `LocalFileSystemClient`，当前 GUI 通过该客户端调用本地文件系统核心
+- 预留 `RemoteFileSystemClient` 位置，后续可替换为 IPC/TCP 客户端
+
+## 开发环境
+
+- Linux Ubuntu
+- C++17
+- CMake
+- GCC 11.4 或兼容版本
+- Qt5 Widgets 或 Qt6 Widgets，可选，仅用于构建图形界面
+
+## 编译命令行版本
+
+如果只需要命令行版本，不需要安装 Qt：
 
 ```bash
 cmake -S . -B build
@@ -18,48 +36,155 @@ cmake --build build
 ./build/FileSystem
 ```
 
-全量测试与验收演示：
+## 编译图形界面版本
+
+图形界面依赖 Qt Widgets。Ubuntu 可以先安装 Qt5 开发包：
+
+```bash
+sudo apt update
+sudo apt install qtbase5-dev qttools5-dev-tools
+```
+
+然后重新配置并编译：
+
+```bash
+cmake -S . -B build -DBUILD_GUI=ON
+cmake --build build
+./build/FileSystemUI
+```
+
+如果系统没有安装 Qt，CMake 会自动跳过 `FileSystemUI`，但 `FileSystem` 和测试仍然可以正常构建。
+
+## 图形界面使用说明
+
+运行：
+
+```bash
+./build/FileSystemUI
+```
+
+登录页面支持：
+
+- 初始化新文件系统
+- 打开已有文件系统
+- 输入用户名和密码登录
+
+默认可以使用：
+
+```text
+用户名：root
+密码：root
+```
+
+主界面包含：
+
+- 左侧目录树
+- 右侧当前目录文件列表
+- 顶部当前路径、当前用户、当前用户组
+- 文件和目录操作按钮
+- 属性、空间统计、打开文件表、用户和用户组管理入口
+
+注意：如果已经运行了 `./build/FileSystem` 并打开了 `MyFileSystem`，再运行 `FileSystemUI` 可能会提示文件系统已被其他进程使用。这是当前 V3 的排他锁设计。
+
+## 运行测试
+
+构建后可以运行 CTest：
+
+```bash
+ctest --test-dir build --output-on-failure
+```
+
+也可以运行项目脚本：
 
 ```bash
 ./scripts/run_stage0_tests.sh
 ./scripts/demo_acceptance.sh
 ```
 
-更完整的代码结构、命令清单和运行流程见 [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)。
+## 目录结构说明
 
+核心文件系统模块：
 
-## 支持功能：
-1. `Load` 导入本地文件
-2. 硬链接
-3. 拷贝
-4. 重命名
-5. 移动
-6. 树状用户管理
-7. 随写随刷保证一致性
-8. inode 与数据块独立分配
-9. `flock` 文件卷排他锁，拒绝并发挂载
+```text
+include/
+src/
+main.cpp
+```
 
-## 框架设计：
-* `VirtualDisk` 封装排他锁、磁盘文件、内存映射、物理地址访问和刷新
-* `VolumeManager` 负责文件卷挂载、格式化、旧格式重建和系统元数据初始化
-* `InodeAllocator` 与 `BlockAllocator` 分别管理 inode 位图和数据块成组链接空闲栈
-* `BlockMapper` 屏蔽直接块和二级索引细节，`FileStore` 负责 inode 生命周期与原始 IO，`FileService` 负责用户态读写语义
-* `FileSystem` 组合路径、目录项、权限和文件存储模块实现高级操作，`directory.cpp` 仅保留旧自由函数兼容入口
-* `VirtualDisk`、`VolumeManager`、两个分配器、`BlockMapper`、`FileStore`、`FileService`、`DirectoryStore`、`PathResolver`、`AccessControl`、`Session`、`FileSystem`、`UserManager` 和 `CommandShell` 分别承接聚焦职责
-* 生产源码通过聚焦头文件协作，`head.h` 仅作为旧自由函数 API 的兼容聚合入口
-* 目标是管理`50MB`的磁盘，当然也可以进行拓展。只需要在`disk`和`file`之间加一个缓冲池`buffer`再一层封装磁盘操作即可。
-* 这里为了简单，让内存和磁盘一对一，可以直接拷贝
-* 磁盘组织：`[superblock(4096bytes)][inode(MAX_INODE_NUMBER * 128bytes)][block(MAX_BLOCK_NUMBER * 4096bytes)]`。具体配置信息可见 `include/fs_types.h`
-* `superblock` 存储 magic、格式版本、布局参数、根目录 inode、用户表 inode、用户组表 inode、inode 位图和数据块空闲栈
-* `inode` 节点`128`字节 `block` 块`4096`字节
-* inode 使用位图独立分配，数据块使用成组链接空闲栈独立分配
-* 用户管理采用树状的结构，上级可以修改下级，下级不可以修改上级
-* 用 `BlockMapper` 屏蔽多级索引，其他地方无需关心多级索引
-* `.` 与 `..` 由路径解析器结合目录 `parent_inode` 合成，不额外写入目录文件
-* 一个文件卷只允许一个活跃进程挂载，避免多进程并发写入破坏一致性
+图形界面模块：
 
-## 缺点：
-* 文件只实现直接索引和一层二级索引，没有继续扩展三级索引
-* 目录使用父目录 inode 表达 `..`，没有显式保存 `.` 与 `..` 目录项
-* 随写随刷，效率不佳
-* 当前明确采用单活跃进程模型，不提供并发写入能力
+```text
+gui/
+  main_gui.cpp
+  login_dialog.*
+  main_window.*
+```
+
+客户端抽象模块：
+
+```text
+include/client/
+  filesystem_client.h
+  filesystem_models.h
+  local_filesystem_client.h
+  remote_filesystem_client.h
+
+src/client/
+  local_filesystem_client.cpp
+  remote_filesystem_client.cpp
+```
+
+## V3.1 多端交互预留
+
+当前 UI 不直接调用 `VirtualDisk`、`VolumeManager`、`FileStore`、`BlockAllocator` 等底层模块，而是通过 `IFileSystemClient` 访问文件系统功能。
+
+V3 当前使用：
+
+```text
+Qt Widgets UI -> IFileSystemClient -> LocalFileSystemClient -> FileSystem/UserManager/Session
+```
+
+后续 V3.1 可以替换为：
+
+```text
+Qt Widgets UI -> IFileSystemClient -> RemoteFileSystemClient -> IPC/TCP -> FileSystem Server
+```
+
+需要注意的是，当前核心层仍然存在 `Session::instance()` 等全局会话状态。真正实现多客户端同时访问时，需要继续引入 `SessionManager` 和每客户端独立的 `SessionContext`。
+
+## 原有命令行功能
+
+命令行版本仍然保留原有命令，包括但不限于：
+
+- `create`
+- `createw`
+- `open`
+- `write`
+- `append`
+- `read`
+- `close`
+- `delete`
+- `mkdir`
+- `rmdir`
+- `copy`
+- `move`
+- `link`
+- `unlink`
+- `chmod`
+- `chgrp`
+- `stat`
+- `df`
+- `free`
+- `useradd`
+- `userdel`
+- `groupadd`
+- `usermod`
+
+更完整的项目结构、命令清单和设计说明见 [`PROJECT_GUIDE.md`](PROJECT_GUIDE.md)。
+
+## 当前限制
+
+- 同一个 `MyFileSystem` 文件卷只允许一个活跃进程挂载
+- 图形界面和命令行界面不能同时操作同一个文件卷
+- V3 UI 是本地 GUI，`RemoteFileSystemClient` 仅作为 V3.1 预留
+- 当前核心会话状态仍是单会话模型，后续多端版本需要进一步拆分会话管理

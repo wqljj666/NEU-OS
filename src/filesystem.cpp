@@ -139,6 +139,43 @@ void FileSystem::listDirectory() {
   fprintf(stdout, "\n");
 }
 
+bool FileSystem::listDirectoryEntries(std::vector<DirectoryEntryInfo> *entries) const {
+  if (entries == nullptr) {
+    return false;
+  }
+  entries->clear();
+
+  int current = Session::instance().currentDirectory();
+  if (!requireDirectoryAccess(current, 04)) {
+    return false;
+  }
+
+  int count = DirectoryStore::instance().entryCount(current);
+  for (int i = 0; i < count; ++i) {
+    dirEntry entry;
+    if (!DirectoryStore::instance().read(current, i, &entry) || entry.file_id <= 0) {
+      continue;
+    }
+
+    inode *node = VirtualDisk::instance().inodeAt(entry.file_id);
+    if (node->type == USER_TYPE) {
+      continue;
+    }
+
+    DirectoryEntryInfo info;
+    info.name = entry.file_name;
+    info.type = fileTypeName(node->type);
+    info.owner = node->owner_name;
+    info.group = node->group_name;
+    info.mode = node->mode;
+    info.size = node->length;
+    info.inode = node->id;
+    info.link_count = node->link_count;
+    entries->push_back(info);
+  }
+  return true;
+}
+
 int FileSystem::openFile(const std::string &path, const std::string &mode) {
   int inode_id = inodeForPath(path);
   if (inode_id < 0) {
@@ -232,6 +269,36 @@ void FileSystem::readFile(const std::string &path) {
   PRINT_FONT_BLA;
 }
 
+bool FileSystem::readFileContent(const std::string &path, std::string *content) {
+  if (content == nullptr) {
+    return false;
+  }
+  content->clear();
+
+  int inode_id = inodeForPath(path);
+  if (inode_id < 0) {
+    fprintf(stderr, "读取出错\n");
+    return false;
+  }
+  if (!Session::instance().isOpen(inode_id)) {
+    fprintf(stderr, "未打开\n");
+    return false;
+  }
+
+  inode *node = VirtualDisk::instance().inodeAt(inode_id);
+  std::vector<char> buffer(BLOCK_SIZE);
+  for (int total = 0; total < node->length;) {
+    int chunk = std::min(BLOCK_SIZE, node->length - total);
+    int length = FileService::instance().read(inode_id, total, chunk, buffer.data());
+    if (length <= 0) {
+      return false;
+    }
+    content->append(buffer.data(), static_cast<size_t>(length));
+    total += length;
+  }
+  return true;
+}
+
 bool FileSystem::load(const std::string &local_path, const std::string &destination) {
   int file_descriptor = ::open(local_path.c_str(), O_RDONLY);
   if (file_descriptor < 0) {
@@ -318,6 +385,52 @@ bool FileSystem::chgrp(const std::string &path, const std::string &group) {
 }
 
 bool FileSystem::stat(const std::string &path) {
+  FileInfo info;
+  if (!statInfo(path, &info)) {
+    return false;
+  }
+
+  fprintf(stdout, "[type]%s [name]%s [inode]%d\n", info.type.c_str(), info.name.c_str(),
+          info.inode);
+  fprintf(stdout, "[owner]%s [group]%s [mode]%03o\n", info.owner.c_str(), info.group.c_str(),
+          info.mode);
+  fprintf(stdout, "[size]%d [link]%d\n", info.size, info.link_count);
+
+  fprintf(stdout, "[direct]");
+  if (info.direct_blocks.empty()) {
+    fprintf(stdout, "0");
+  } else {
+    for (size_t i = 0; i < info.direct_blocks.size(); ++i) {
+      fprintf(stdout, "%s%d", i == 0 ? "" : ",", info.direct_blocks[i]);
+    }
+  }
+  fprintf(stdout, "\n");
+
+  if (info.type == "FILE") {
+    fprintf(stdout, "[second]%d\n", info.second_index);
+    if (info.second_index > 0) {
+      fprintf(stdout, "[second_data]");
+      if (info.second_data_blocks.empty()) {
+        fprintf(stdout, "0");
+      } else {
+        for (size_t i = 0; i < info.second_data_blocks.size(); ++i) {
+          fprintf(stdout, "%s%d", i == 0 ? "" : ",", info.second_data_blocks[i]);
+        }
+      }
+      fprintf(stdout, "\n");
+    }
+  } else {
+    fprintf(stdout, "[second]N/A\n");
+  }
+  return true;
+}
+
+bool FileSystem::statInfo(const std::string &path, FileInfo *info) {
+  if (info == nullptr) {
+    return false;
+  }
+  *info = FileInfo{};
+
   int entry_index = -1;
   int parent = -1;
   int inode_id = PathResolver::instance().resolve(path.c_str(), &entry_index, &parent);
@@ -335,42 +448,33 @@ bool FileSystem::stat(const std::string &path) {
     }
   }
 
-  fprintf(stdout, "[type]%s [name]%s [inode]%d\n", fileTypeName(node->type), name.c_str(), node->id);
-  fprintf(stdout, "[owner]%s [group]%s [mode]%03o\n", node->owner_name, node->group_name, node->mode);
-  fprintf(stdout, "[size]%d [link]%d\n", node->length, node->link_count);
+  info->name = name;
+  info->type = fileTypeName(node->type);
+  info->owner = node->owner_name;
+  info->group = node->group_name;
+  info->mode = node->mode;
+  info->size = node->length;
+  info->inode = node->id;
+  info->link_count = node->link_count;
 
-  fprintf(stdout, "[direct]");
-  bool printed = false;
   for (int i = 0; i < MAX_FIRST_INDEX; ++i) {
     if (node->first_index[i] > 0) {
-      fprintf(stdout, "%s%d", printed ? "," : "", node->first_index[i]);
-      printed = true;
+      info->direct_blocks.push_back(node->first_index[i]);
     }
   }
-  if (!printed) {
-    fprintf(stdout, "0");
-  }
-  fprintf(stdout, "\n");
 
   if (node->type == FILE_TYPE) {
-    fprintf(stdout, "[second]%d\n", node->second_index);
+    info->second_index = node->second_index;
     if (node->second_index > 0) {
       indexBlock *block = VirtualDisk::instance().indexBlockAt(node->second_index);
-      fprintf(stdout, "[second_data]");
-      printed = false;
       for (int i = 0; i < MAX_SECOND_INDEX; ++i) {
         if (block->data_block[i] > 0) {
-          fprintf(stdout, "%s%d", printed ? "," : "", block->data_block[i]);
-          printed = true;
+          info->second_data_blocks.push_back(block->data_block[i]);
         }
       }
-      if (!printed) {
-        fprintf(stdout, "0");
-      }
-      fprintf(stdout, "\n");
     }
   } else {
-    fprintf(stdout, "[second]N/A\n");
+    info->second_index = 0;
   }
   return true;
 }

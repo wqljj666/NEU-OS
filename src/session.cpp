@@ -33,6 +33,14 @@ void Session::openFile(int inode_id, int mode) { open_files_[inode_id] = mode; }
 
 void Session::closeFile(int inode_id) { open_files_.erase(inode_id); }
 
+std::vector<OpenFileInfo> Session::openFiles() const {
+  std::vector<OpenFileInfo> files;
+  for (const auto &entry : open_files_) {
+    files.push_back({entry.first, entry.second});
+  }
+  return files;
+}
+
 const userEntry &Session::currentUser() const { return current_user_; }
 
 void Session::setCurrentUser(const userEntry &user) { current_user_ = user; }

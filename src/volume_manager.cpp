@@ -112,17 +112,31 @@ bool VolumeManager::open(const char *file_name) {
 
 bool VolumeManager::close() { return VirtualDisk::instance().close(); }
 
-void VolumeManager::showUsage() const {
+VolumeUsageInfo VolumeManager::usageInfo() const {
   int total_blocks = MAX_BLOCK_NUMBER - 1;
   int free_blocks = BlockAllocator::instance().countFree();
   int used_blocks = total_blocks - free_blocks;
   int used_inodes = InodeAllocator::instance().countUsed();
 
-  fprintf(stdout, "[blocks]total%d [used]%d [free]%d [block_size]%d\n", total_blocks, used_blocks,
-          free_blocks, BLOCK_SIZE);
-  fprintf(stdout, "[inodes]total%d [used]%d [free]%d\n", MAX_INODE_NUMBER - 1, used_inodes,
-          MAX_INODE_NUMBER - 1 - used_inodes);
-  fprintf(stdout, "[max_file_size]%d\n", MAX_FILE_SIZE);
+  VolumeUsageInfo usage;
+  usage.total_blocks = total_blocks;
+  usage.used_blocks = used_blocks;
+  usage.free_blocks = free_blocks;
+  usage.block_size = BLOCK_SIZE;
+  usage.total_inodes = MAX_INODE_NUMBER - 1;
+  usage.used_inodes = used_inodes;
+  usage.free_inodes = MAX_INODE_NUMBER - 1 - used_inodes;
+  usage.max_file_size = MAX_FILE_SIZE;
+  return usage;
+}
+
+void VolumeManager::showUsage() const {
+  VolumeUsageInfo usage = usageInfo();
+  fprintf(stdout, "[blocks]total%d [used]%d [free]%d [block_size]%d\n", usage.total_blocks,
+          usage.used_blocks, usage.free_blocks, usage.block_size);
+  fprintf(stdout, "[inodes]total%d [used]%d [free]%d\n", usage.total_inodes, usage.used_inodes,
+          usage.free_inodes);
+  fprintf(stdout, "[max_file_size]%d\n", usage.max_file_size);
 }
 
 bool CloseFileSystem() { return VolumeManager::instance().close(); }

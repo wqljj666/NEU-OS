@@ -418,6 +418,37 @@ owner | group | other
 
 ### 4.7 会话与打开模式
 
+### 4.8 图形界面与客户端抽象
+
+V3 新增了面向 UI 的客户端抽象层。图形界面不直接依赖 `VirtualDisk`、`VolumeManager`、`FileStore`、`BlockAllocator`、`InodeAllocator`、`BlockMapper` 等底层模块，而是只依赖 `IFileSystemClient`：
+
+```text
+Qt Widgets UI
+    |
+    v
+IFileSystemClient
+    |
+    +-- LocalFileSystemClient  -> FileSystem / UserManager / Session
+    |
+    +-- RemoteFileSystemClient -> V3.1 IPC/TCP 预留
+```
+
+`LocalFileSystemClient` 在 V3 中运行于 UI 进程内，负责挂载本地 `MyFileSystem` 文件卷并调用现有 `FileSystem`、`UserManager` 和 `Session`。`RemoteFileSystemClient` 仅保留接口位置，当前版本不实现网络通信；V3.1 可以让 UI 通过同一接口向文件系统服务端发送请求，从而支持多个终端或客户端共享一个服务端挂载实例。
+
+为避免 GUI 解析 `CommandShell` 的文本输出，项目新增了标准 C++ 结构化对象：
+
+| 类型 | 作用 |
+| --- | --- |
+| `OperationResult` | 表示操作成功/失败和用户可读消息 |
+| `DirectoryEntryInfo` | 目录表格项 |
+| `FileInfo` | `stat` 信息，包括 inode、owner、group、mode、直接块和二级索引 |
+| `VolumeUsageInfo` | `df/free` 空间统计 |
+| `UserInfo` | 用户列表项 |
+| `GroupInfo` | 用户组与成员关系 |
+| `OpenFileInfo` | 当前会话打开文件表 |
+
+Qt 只存在于 `gui/` 目录和 `FileSystemUI` 可执行程序中；核心文件系统库继续只使用标准 C++，命令行版本 `FileSystem` 和现有测试脚本保持不变。
+
 `Session` 保存当前目录、当前用户和运行时打开文件表。打开文件表以 inode 编号为键，因此两个硬链接名称引用同一 inode 时会共享打开状态。
 
 `open` 支持以下模式：
