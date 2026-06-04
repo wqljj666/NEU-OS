@@ -79,6 +79,7 @@ bool VolumeManager::format(const char *file_name) {
   initializeSystemFiles();
   initializeDefaultUsers();
   disk.flushAll();
+  disk.unlockCommand();
   return true;
 }
 

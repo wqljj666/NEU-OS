@@ -16,6 +16,8 @@ class VirtualDisk {
   bool close();
   bool create(const char *file_name);
   MountResult mount(const char *file_name);
+  bool lockCommand();
+  void unlockCommand();
 
   superBlock *superBlockAt();
   inode *inodeAt(int index);
@@ -38,6 +40,7 @@ class VirtualDisk {
   int file_descriptor_ = -1;
   char *memory_ = nullptr;
   bool log_enabled_ = false;
+  bool command_locked_ = false;
 };
 
 #endif

@@ -59,22 +59,26 @@ send() {
   pause
 }
 
-probe_exclusive_lock() {
-  local raw_log="$LOG_DIR/demo_exclusive_lock.raw.log"
-  printf '\n>>> 尝试启动第二个进程，验证文件卷排他锁\n'
-  printf '$ ./build/FileSystem  # 第二个进程选择 N\n'
+probe_multi_terminal() {
+  local raw_log="$LOG_DIR/demo_multi_terminal.raw.log"
+  printf '\n>>> 启动第二个终端，验证命令级锁下的多端挂载\n'
+  printf '$ ./build/FileSystem  # 第二个终端选择 N 并登录 root\n'
   set +e
   (
     cd "$REPO_ROOT"
     TERM=xterm timeout 5 "$FS_BIN" <<'EOF'
 N
+root
+root
+users
+logout
 EOF
   ) >"$raw_log" 2>&1
   local status=$?
   set -e
   perl -pe 's/\e\[[0-9;?]*[ -\/]*[@-~]//g' <"$raw_log"
-  if [[ "$status" -eq 0 ]]; then
-    printf '排他锁验证失败：第二个进程不应成功挂载。\n'
+  if [[ "$status" -ne 0 ]]; then
+    printf '多端挂载验证失败：第二个终端应能成功挂载并执行命令。\n'
     exit 1
   fi
   pause
@@ -88,7 +92,7 @@ send "root" "输入密码 root"
 section "1. 命令菜单、默认用户与日志开关"
 send "help" "展示命令菜单"
 send "users" "展示 root 与 usr1-usr8 默认用户；前面的 Y 初始化已经完成格式化"
-probe_exclusive_lock
+probe_multi_terminal
 send "log" "打开底层读写日志"
 send "log" "关闭底层读写日志"
 

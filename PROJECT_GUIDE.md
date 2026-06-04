@@ -119,7 +119,7 @@ NEU-OS-filesystem_v3/
 │   ├── head.h                     # 面向旧测试的自由函数聚合入口
 │   └── print.h                    # 终端颜色输出
 ├── src/
-│   ├── disk.cpp                   # VirtualDisk 排他锁、映射、地址访问和刷新
+│   ├── disk.cpp                   # VirtualDisk 命令级锁、映射、地址访问和刷新
 │   ├── volume_manager.cpp         # 文件卷挂载、格式化、重建和系统初始化
 │   ├── inode_allocator.cpp        # inode 位图分配、释放和统计
 │   ├── block_allocator.cpp        # 数据块成组链接分配、释放和统计
@@ -179,7 +179,7 @@ NEU-OS-filesystem_v3/
 | 块映射层 | `BlockMapper` | 直接块、一级/二级/三级间接索引映射和文件占用块回收 |
 | 文件卷管理层 | `VolumeManager` | 挂载、格式化、旧格式重建、系统元数据初始化、`df/free` |
 | 资源分配层 | `InodeAllocator` / `BlockAllocator` | inode 位图和数据块成组链接空闲栈的分配、回收与统计 |
-| 虚拟磁盘层 | `VirtualDisk` | 排他锁、文件描述符、`mmap()` 生命周期、物理地址访问和刷新 |
+| 虚拟磁盘层 | `VirtualDisk` | 命令级全局锁、文件描述符、`mmap()` 生命周期、物理地址访问和刷新 |
 
 `Session` 独立保存当前目录、当前用户和打开文件表。磁盘结构继续使用 POD，不为序列化结构机械增加类包装。生产源码通过聚焦头文件协作，不再包含 `head.h`；该文件只为旧测试和外部兼容调用聚合自由函数声明。
 
@@ -252,7 +252,7 @@ inode 与数据块使用独立分配器。inode 由超级块中的位图管理�
   -> 写回完整文件卷
 ```
 
-打开已有文件卷时，`VirtualDisk::mount()` 先获取非阻塞排他锁并检查文件尺寸，`VolumeManager::open()` 再检查 magic、格式版本和布局参数。尺寸或格式不兼容时，系统会自动重新格式化。
+打开已有文件卷时，`VirtualDisk::mount()` 检查文件尺寸并映射虚拟磁盘，`VolumeManager::open()` 再检查 magic、格式版本和布局参数。尺寸或格式不兼容时，系统会自动重新格式化。
 
 ### 4.3 核心结构体
 
@@ -385,7 +385,9 @@ struct groupEntry {
 
 退出时 `VolumeManager::close()` 再次写回整个虚拟磁盘，因此下次启动选择 `N` 可以恢复原有数据。兼容入口 `CloseFileSystem()` 委托该方法。
 
-系统明确采用单活跃进程模型。`VirtualDisk` 打开虚拟磁盘后会使用非阻塞 `flock()` 获取排他锁；如果已有进程挂载同一文件卷，第二个进程会提示“文件系统已被其他进程使用”并退出。这样避免多个进程分别维护内存映射和运行时会话时发生并发写入。
+系统支持简单多终端交互。多个进程可以同时挂载同一个虚拟文件卷，但 `CommandShell` 在执行每一条命令前会通过 `VirtualDisk::lockCommand()` 获取 `flock()` 排他锁，命令结束后刷新文件卷并释放锁。这样多个终端可以串行协同操作同一文件卷，同时避免两个命令并发修改超级块、inode、目录项或数据块。
+
+该模型仍是“命令级串行协同”，不是完整并行文件系统。每个终端拥有独立 `Session`，包括当前用户、当前目录和打开文件表；如果一个终端删除另一个终端已打开的文件，仍按当前课程设计语义处理，不模拟完整 POSIX 延迟删除。
 
 目录文件不额外写入 `.` 与 `..` 特殊目录项。路径解析器将 `.` 解释为当前目录，将 `..` 解释为 inode 中的 `parent_inode`。这可以保留常见路径语义，同时避免列目录、递归删除和链接计数中的特殊分支。
 
@@ -464,7 +466,8 @@ owner | group | other
 | `InodeAllocator::countUsed()` | 统计已使用 inode 数量 |
 | `BlockAllocator::initialize()` / `allocate()` / `release()` | 初始化成组链接空闲栈，分配或回收数据块 |
 | `BlockAllocator::countFree()` | 遍历成组链接结构，统计剩余数据块 |
-| `VirtualDisk::create()` / `mount()` | 创建空卷或挂载已有磁盘文件，并获取排他锁 |
+| `VirtualDisk::create()` / `mount()` | 创建空卷或挂载已有磁盘文件 |
+| `VirtualDisk::lockCommand()` / `unlockCommand()` | 为单条命令获取或释放文件卷全局锁 |
 | `VirtualDisk::close()` | 写回映射内容并关闭虚拟磁盘 |
 | `VirtualDisk::flushBlock()` / `flushInode()` / `flushSuperBlock()` | 刷新数据块、inode 或超级块 |
 | `VirtualDisk::flushAll()` | 写回完整文件卷 |
@@ -821,7 +824,7 @@ saved
 | `test_smoke.sh` | 登录、目录、文件创建、读写、关闭 |
 | `test_format.sh` | 运行期格式化 |
 | `test_format_version.sh` | 检测同尺寸旧格式卷并清晰重建 |
-| `test_exclusive_lock.sh` | 拒绝第二个进程并发挂载同一文件卷 |
+| `test_exclusive_lock.sh` | 两个终端同时挂载同一文件卷，并通过命令级锁互相看到文件变更 |
 | `test_default_users.sh` | 默认用户 |
 | `test_paths.sh` | 绝对路径、相对路径、多级路径 |
 | `test_tree.sh` | 递归目录树展示和权限受限目录提示 |
@@ -875,7 +878,7 @@ saved
 | 功能域 | 核心测试 | 验收演示章节 |
 | --- | --- | --- |
 | 初始化、默认用户、格式化、版本检测 | `test_volume_init`、`test_smoke.sh`、`test_default_users.sh`、`test_format.sh`、`test_format_version.sh` | 0、1 |
-| 单活跃进程排他锁 | `test_exclusive_lock.sh` | 1 |
+| 简单多终端命令级协同 | `test_exclusive_lock.sh` | 1 |
 | 基础 IO、打开模式、空格文本 | `test_open_semantics.sh`、`test_open_modes.sh`、`test_create_with_content.sh`、`test_text_with_spaces.sh` | 2、3 |
 | 多级路径、`.`、`..` 与文件树展示 | `test_paths.sh`、`test_tree.sh` | 2 |
 | 复制、移动、重命名、真正硬链接 | `test_unlink.sh`、`test_stat_variants.sh`、`test_link_copy_move.sh` | 4 |
@@ -895,7 +898,7 @@ saved
 - 普通文件的执行权限位可保存和展示，但没有实现可执行文件加载。
 - 打开文件表保存在进程运行时内存中，重启后不会保留打开状态。
 - 采用随写随刷策略，易于保证演示中的一致性，但性能不是主要目标。
-- 当前明确采用单活跃进程模型，通过文件卷排他锁拒绝并发挂载，不提供多进程并发写入。
+- 当前多终端协同采用命令级全局锁串行执行，不提供真正同时写入同一文件的并行语义。
 - 当前没有实现日志型文件系统、事务或崩溃恢复协议。
 - 用户密码以课程设计演示数据形式保存在用户表中，没有实现加密或哈希存储。
 

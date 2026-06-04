@@ -108,17 +108,24 @@ void CommandShell::run() {
       continue;
     }
 
-    UserManager &users = UserManager::instance();
-    if (!users.exists(users.currentUser().user_name)) {
-      fprintf(stderr, "当前用户不存在，请重新登录。\n");
-      return;
-    }
-    if (FileSystem::instance().currentPath().empty()) {
-      fprintf(stderr, "当前路径不存在，请重新登录。\n");
+    if (!VirtualDisk::instance().lockCommand()) {
       return;
     }
 
-    if (!executeLine(line)) {
+    UserManager &users = UserManager::instance();
+    bool keep_running = true;
+    if (!users.exists(users.currentUser().user_name)) {
+      fprintf(stderr, "当前用户不存在，请重新登录。\n");
+      keep_running = false;
+    } else if (FileSystem::instance().currentPath().empty()) {
+      fprintf(stderr, "当前路径不存在，请重新登录。\n");
+      keep_running = false;
+    } else {
+      keep_running = executeLine(line);
+    }
+
+    VirtualDisk::instance().unlockCommand();
+    if (!keep_running) {
       return;
     }
   }

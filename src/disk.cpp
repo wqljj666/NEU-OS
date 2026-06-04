@@ -14,8 +14,9 @@ VirtualDisk &VirtualDisk::instance() {
   return disk;
 }
 
-static bool lockFileSystem(int file_descriptor) {
-  if (flock(file_descriptor, LOCK_EX | LOCK_NB) == 0) {
+static bool lockFileSystem(int file_descriptor, bool non_blocking) {
+  int operation = LOCK_EX | (non_blocking ? LOCK_NB : 0);
+  if (flock(file_descriptor, operation) == 0) {
     return true;
   }
   fprintf(stderr, "文件系统已被其他进程使用。\n");
@@ -29,9 +30,13 @@ void VirtualDisk::closeMapping() {
   memory_ = nullptr;
 
   if (file_descriptor_ >= 0) {
+    if (command_locked_) {
+      flock(file_descriptor_, LOCK_UN);
+    }
     ::close(file_descriptor_);
   }
   file_descriptor_ = -1;
+  command_locked_ = false;
 }
 
 bool VirtualDisk::close() {
@@ -40,7 +45,6 @@ bool VirtualDisk::close() {
     return true;
   }
 
-  assert(pwrite(file_descriptor_, memory_, DISK_SIZE, 0) == DISK_SIZE);
   closeMapping();
   return true;
 }
@@ -53,10 +57,11 @@ bool VirtualDisk::create(const char *file_name) {
     return false;
   }
 
-  if (!lockFileSystem(file_descriptor_)) {
+  if (!lockFileSystem(file_descriptor_, false)) {
     closeMapping();
     return false;
   }
+  command_locked_ = true;
 
   if (ftruncate(file_descriptor_, DISK_SIZE) < 0) {
     fprintf(stderr, "格式化文件系统失败。");
@@ -85,11 +90,6 @@ MountResult VirtualDisk::mount(const char *file_name) {
     return MountResult::Error;
   }
 
-  if (!lockFileSystem(file_descriptor_)) {
-    closeMapping();
-    return MountResult::Error;
-  }
-
   struct stat status {};
   if (fstat(file_descriptor_, &status) < 0) {
     fprintf(stderr, "文件系统打开失败。");
@@ -111,6 +111,30 @@ MountResult VirtualDisk::mount(const char *file_name) {
 
   assert(pread(file_descriptor_, memory_, DISK_SIZE, 0) == DISK_SIZE);
   return MountResult::Mounted;
+}
+
+bool VirtualDisk::lockCommand() {
+  if (file_descriptor_ < 0 || memory_ == nullptr || memory_ == MAP_FAILED) {
+    return false;
+  }
+  if (command_locked_) {
+    return true;
+  }
+  if (!lockFileSystem(file_descriptor_, false)) {
+    return false;
+  }
+  command_locked_ = true;
+  assert(pread(file_descriptor_, memory_, DISK_SIZE, 0) == DISK_SIZE);
+  return true;
+}
+
+void VirtualDisk::unlockCommand() {
+  if (file_descriptor_ < 0 || !command_locked_) {
+    return;
+  }
+  flushAll();
+  flock(file_descriptor_, LOCK_UN);
+  command_locked_ = false;
 }
 
 superBlock *VirtualDisk::superBlockAt() { return reinterpret_cast<superBlock *>(memory_); }
