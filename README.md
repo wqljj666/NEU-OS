@@ -34,16 +34,18 @@ cmake --build build
 3. 拷贝
 4. 重命名
 5. 移动
-6. 树状用户管理
-7. 随写随刷保证一致性
-8. inode 与数据块独立分配
-9. `flock` 文件卷排他锁，拒绝并发挂载
+6. 递归文件树展示
+7. 树状用户管理
+8. 用户密码修改
+9. 随写随刷保证一致性
+10. inode 与数据块独立分配
+11. `flock` 文件卷排他锁，拒绝并发挂载
 
 ## 框架设计：
 * `VirtualDisk` 封装排他锁、磁盘文件、内存映射、物理地址访问和刷新
 * `VolumeManager` 负责文件卷挂载、格式化、旧格式重建和系统元数据初始化
 * `InodeAllocator` 与 `BlockAllocator` 分别管理 inode 位图和数据块成组链接空闲栈
-* `BlockMapper` 屏蔽直接块和二级索引细节，`FileStore` 负责 inode 生命周期与原始 IO，`FileService` 负责用户态读写语义
+* `BlockMapper` 屏蔽直接块、一级间接、二级间接和三级间接索引细节，`FileStore` 负责 inode 生命周期与原始 IO，`FileService` 负责用户态读写语义
 * `FileSystem` 组合路径、目录项、权限和文件存储模块实现高级操作，`directory.cpp` 仅保留旧自由函数兼容入口
 * `VirtualDisk`、`VolumeManager`、两个分配器、`BlockMapper`、`FileStore`、`FileService`、`DirectoryStore`、`PathResolver`、`AccessControl`、`Session`、`FileSystem`、`UserManager` 和 `CommandShell` 分别承接聚焦职责
 * 生产源码通过聚焦头文件协作，`head.h` 仅作为旧自由函数 API 的兼容聚合入口
@@ -59,7 +61,7 @@ cmake --build build
 * 一个文件卷只允许一个活跃进程挂载，避免多进程并发写入破坏一致性
 
 ## 缺点：
-* 文件只实现直接索引和一层二级索引，没有继续扩展三级索引
+* 三级间接索引地址槽已实现，但当前约 `50MB` 文件卷通常只会触发到二级间接索引
 * 目录使用父目录 inode 表达 `..`，没有显式保存 `.` 与 `..` 目录项
 * 随写随刷，效率不佳
 * 当前明确采用单活跃进程模型，不提供并发写入能力

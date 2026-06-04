@@ -13,6 +13,7 @@ class FileSystem {
   bool deleteDirectory(const std::string &path);
   bool changeDirectory(const std::string &path);
   void listDirectory();
+  bool printTree(const std::string &path = "");
 
   int inodeForPath(const std::string &path, int *entry_index = nullptr,
                    int *parent_inode = nullptr) const;

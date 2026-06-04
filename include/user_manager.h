@@ -14,6 +14,7 @@ class UserManager {
 
   bool addUser(const std::string &name, const std::string &password, const std::string &parent);
   bool deleteUser(const std::string &name);
+  bool changePassword(const std::string &name, const std::string &password);
   bool showUsers() const;
 
   bool addGroup(const std::string &name);

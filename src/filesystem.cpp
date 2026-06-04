@@ -23,6 +23,97 @@ const char *fileTypeName(file_type type) {
   return names[type];
 }
 
+void printBlockList(const char *label, const std::vector<int> &blocks) {
+  fprintf(stdout, "[%s]", label);
+  if (blocks.empty()) {
+    fprintf(stdout, "0\n");
+    return;
+  }
+
+  for (size_t i = 0; i < blocks.size(); ++i) {
+    fprintf(stdout, "%s%d", i == 0 ? "" : ",", blocks[i]);
+  }
+  fprintf(stdout, "\n");
+}
+
+void collectIndirectBlocks(int root_block, int level, std::vector<int> *index_blocks,
+                           std::vector<int> *data_blocks) {
+  if (root_block <= 0 || level <= 0 || index_blocks == nullptr || data_blocks == nullptr) {
+    return;
+  }
+
+  index_blocks->push_back(root_block);
+  indexBlock *block = VirtualDisk::instance().indexBlockAt(root_block);
+  for (int child : block->data_block) {
+    if (child <= 0) {
+      continue;
+    }
+    if (level == 1) {
+      data_blocks->push_back(child);
+    } else {
+      collectIndirectBlocks(child, level - 1, index_blocks, data_blocks);
+    }
+  }
+}
+
+std::string treeNodeName(const std::string &name, const inode *node) {
+  if (node == nullptr) {
+    return name;
+  }
+  return node->type == DIR_TYPE && name != "/" ? name + "/" : name;
+}
+
+std::vector<dirEntry> visibleEntries(int directory_inode) {
+  std::vector<dirEntry> entries;
+  int count = DirectoryStore::instance().entryCount(directory_inode);
+  for (int i = 0; i < count; ++i) {
+    dirEntry entry;
+    if (!DirectoryStore::instance().read(directory_inode, i, &entry) || entry.file_id <= 0) {
+      continue;
+    }
+
+    inode *node = VirtualDisk::instance().inodeAt(entry.file_id);
+    if (node->type == USER_TYPE) {
+      continue;
+    }
+    entries.push_back(entry);
+  }
+  return entries;
+}
+
+void printTreeNode(int inode_id, const std::string &name, const std::string &prefix, bool is_last,
+                   bool is_root, int depth) {
+  if (inode_id <= 0 || depth > MAX_INODE_NUMBER) {
+    return;
+  }
+
+  inode *node = VirtualDisk::instance().inodeAt(inode_id);
+  if (!is_root) {
+    fprintf(stdout, "%s%s%s\n", prefix.c_str(), is_last ? "`-- " : "|-- ",
+            treeNodeName(name, node).c_str());
+  } else {
+    fprintf(stdout, "%s\n", treeNodeName(name, node).c_str());
+  }
+
+  if (node->type != DIR_TYPE) {
+    return;
+  }
+
+  std::string child_prefix = is_root ? "" : prefix + (is_last ? "    " : "|   ");
+  if (!AccessControl::instance().canAccessDirectory(inode_id, 04) ||
+      !AccessControl::instance().canAccessDirectory(inode_id, 01)) {
+    fprintf(stdout, "%s`-- [permission denied]\n", child_prefix.c_str());
+    return;
+  }
+
+  std::vector<dirEntry> entries = visibleEntries(inode_id);
+  for (size_t i = 0; i < entries.size(); ++i) {
+    bool child_is_last = i + 1 == entries.size();
+    printTreeNode(entries[i].file_id, entries[i].file_name, child_prefix, child_is_last, false,
+                  depth + 1);
+  }
+}
+
 }  // namespace
 
 FileSystem &FileSystem::instance() {
@@ -137,6 +228,46 @@ void FileSystem::listDirectory() {
     PRINT_FONT_BLA;
   }
   fprintf(stdout, "\n");
+}
+
+bool FileSystem::printTree(const std::string &path) {
+  initializeCurrentDirectory();
+  std::string target = path.empty() ? "." : path;
+  int inode_id = PathResolver::instance().resolve(target.c_str());
+  if (inode_id < 0) {
+    fprintf(stderr, "路径不存在\n");
+    return false;
+  }
+
+  inode *node = VirtualDisk::instance().inodeAt(inode_id);
+  if (node->type != DIR_TYPE) {
+    printTreeNode(inode_id, target, "", true, true, 0);
+    return true;
+  }
+
+  std::string name;
+  int root = VirtualDisk::instance().superBlockAt()->root_dir_id;
+  if (inode_id == root) {
+    name = "/";
+  } else if (target == "." || target.empty()) {
+    name = PathResolver::instance().currentDirectoryName();
+  } else {
+    int entry_index = -1;
+    int parent = -1;
+    if (PathResolver::instance().resolve(target.c_str(), &entry_index, &parent) > 0 &&
+        entry_index >= 0) {
+      dirEntry entry;
+      if (DirectoryStore::instance().read(parent, entry_index, &entry)) {
+        name = entry.file_name;
+      }
+    }
+  }
+  if (name.empty()) {
+    name = target;
+  }
+
+  printTreeNode(inode_id, name, "", true, true, 0);
+  return true;
 }
 
 int FileSystem::openFile(const std::string &path, const std::string &mode) {
@@ -339,38 +470,50 @@ bool FileSystem::stat(const std::string &path) {
   fprintf(stdout, "[owner]%s [group]%s [mode]%03o\n", node->owner_name, node->group_name, node->mode);
   fprintf(stdout, "[size]%d [link]%d\n", node->length, node->link_count);
 
-  fprintf(stdout, "[direct]");
-  bool printed = false;
-  for (int i = 0; i < MAX_FIRST_INDEX; ++i) {
-    if (node->first_index[i] > 0) {
-      fprintf(stdout, "%s%d", printed ? "," : "", node->first_index[i]);
-      printed = true;
+  std::vector<int> direct_blocks;
+  for (int i = 0; i < DIRECT_INDEX_COUNT; ++i) {
+    if (node->address[i] > 0) {
+      direct_blocks.push_back(node->address[i]);
     }
   }
-  if (!printed) {
-    fprintf(stdout, "0");
-  }
-  fprintf(stdout, "\n");
+  printBlockList("direct", direct_blocks);
 
   if (node->type == FILE_TYPE) {
-    fprintf(stdout, "[second]%d\n", node->second_index);
-    if (node->second_index > 0) {
-      indexBlock *block = VirtualDisk::instance().indexBlockAt(node->second_index);
-      fprintf(stdout, "[second_data]");
-      printed = false;
-      for (int i = 0; i < MAX_SECOND_INDEX; ++i) {
-        if (block->data_block[i] > 0) {
-          fprintf(stdout, "%s%d", printed ? "," : "", block->data_block[i]);
-          printed = true;
-        }
+    fprintf(stdout, "[single]%d\n", node->address[SINGLE_INDEX_SLOT]);
+    if (node->address[SINGLE_INDEX_SLOT] > 0) {
+      std::vector<int> index_blocks;
+      std::vector<int> data_blocks;
+      collectIndirectBlocks(node->address[SINGLE_INDEX_SLOT], 1, &index_blocks, &data_blocks);
+      printBlockList("single_data", data_blocks);
+    }
+
+    fprintf(stdout, "[double]%d\n", node->address[DOUBLE_INDEX_SLOT]);
+    if (node->address[DOUBLE_INDEX_SLOT] > 0) {
+      std::vector<int> index_blocks;
+      std::vector<int> data_blocks;
+      collectIndirectBlocks(node->address[DOUBLE_INDEX_SLOT], 2, &index_blocks, &data_blocks);
+      if (!index_blocks.empty()) {
+        index_blocks.erase(index_blocks.begin());
       }
-      if (!printed) {
-        fprintf(stdout, "0");
+      printBlockList("double_index", index_blocks);
+      printBlockList("double_data", data_blocks);
+    }
+
+    fprintf(stdout, "[triple]%d\n", node->address[TRIPLE_INDEX_SLOT]);
+    if (node->address[TRIPLE_INDEX_SLOT] > 0) {
+      std::vector<int> index_blocks;
+      std::vector<int> data_blocks;
+      collectIndirectBlocks(node->address[TRIPLE_INDEX_SLOT], 3, &index_blocks, &data_blocks);
+      if (!index_blocks.empty()) {
+        index_blocks.erase(index_blocks.begin());
       }
-      fprintf(stdout, "\n");
+      printBlockList("triple_index", index_blocks);
+      printBlockList("triple_data", data_blocks);
     }
   } else {
-    fprintf(stdout, "[second]N/A\n");
+    fprintf(stdout, "[single]N/A\n");
+    fprintf(stdout, "[double]N/A\n");
+    fprintf(stdout, "[triple]N/A\n");
   }
   return true;
 }

@@ -19,6 +19,10 @@ bool UserManager::addUser(const std::string &name, const std::string &password,
 
 bool UserManager::deleteUser(const std::string &name) { return UserDel(name.c_str()); }
 
+bool UserManager::changePassword(const std::string &name, const std::string &password) {
+  return UserPasswd(name.c_str(), password.c_str());
+}
+
 bool UserManager::showUsers() const { return ShowUsers(); }
 
 bool UserManager::addGroup(const std::string &name) { return GroupAdd(name.c_str()); }

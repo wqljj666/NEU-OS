@@ -14,7 +14,7 @@ extern bool CloseFileSystem();                   // 关闭文件系统
 extern superBlock *GetSuperBlock();              // 获取超级块
 extern inode *GetInode(int index);               // 获取索引节点
 extern dataBlock *GetBlock(int index);           // 获取数据块
-extern indexBlock *GetIndexBlock(int index);     // 获取二级索引块
+extern indexBlock *GetIndexBlock(int index);     // 获取索引块
 extern void PutBlock(int index, bool write);     // 写入数据块
 extern void PutInode(int index, bool write);     // 写入索引节点
 extern void PutSuperBlock(bool write);           // 写入超级块

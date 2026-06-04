@@ -23,9 +23,9 @@ EOF
 )")"
 
 assert_contains "$log_file" "[size]49152 [link]1" "load imports a file larger than the direct index area"
-assert_matches "$log_file" "\\[second\\][1-9][0-9]*" "large loaded file allocates a second-level index block"
-assert_matches "$log_file" "\\[second_data\\][1-9][0-9]*" "second-level index points to data blocks"
-assert_contains "$log_file" "[max_file_size]4235264" "df reports maximum indexed file size after large load"
+assert_matches "$log_file" "\\[single\\][1-9][0-9]*" "large loaded file allocates a single-indirect index block"
+assert_matches "$log_file" "\\[single_data\\][1-9][0-9]*" "single-indirect index points to data blocks"
+assert_contains "$log_file" "[max_file_size]50765824" "df reports maximum indexed file size after large load"
 assert_not_contains "$log_file" "不存在文件" "load source and destination are found"
 assert_not_contains "$log_file" "错误指令" "load/stat/df commands are recognized"
 assert_not_contains "$log_file" "Segmentation fault" "large load flow does not crash"

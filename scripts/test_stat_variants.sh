@@ -22,7 +22,9 @@ EOF
 
 assert_contains "$log_file" "[type]DIRE [name]docs" "stat reports directory inode metadata"
 assert_contains "$log_file" "[owner]root [group]root [mode]755" "stat reports default directory mode"
-assert_contains "$log_file" "[second]N/A" "stat marks directories as not using file second-level index"
+assert_contains "$log_file" "[single]N/A" "stat marks directories as not using file indirect indexes"
+assert_contains "$log_file" "[double]N/A" "stat marks directories as not using double-indirect indexes"
+assert_contains "$log_file" "[triple]N/A" "stat marks directories as not using triple-indirect indexes"
 assert_contains "$log_file" "[type]FILE [name]alias" "stat reports a hard link as another regular-file name"
 assert_count_at_least "$log_file" "[size]5 [link]2" 2 "stat reports the shared link count through both names"
 note_inode="$(grep -F '[type]FILE [name]note [inode]' "$log_file" | sed -E 's/.*\[inode\]([0-9]+).*/\1/' | head -n 1)"

@@ -38,7 +38,7 @@ int FileStore::create(file_type type, const char *file_name, const char *owner_n
   n->link_count = 1;
   n->id = index;
   n->length = 0;
-  n->second_index = 0;
+  n->parent_inode = -1;
 
   memcpy(n->owner_name, owner_name, owner_name_len);
   memcpy(n->group_name, owner_name, owner_name_len);
@@ -87,10 +87,6 @@ int FileStore::rawWrite(int index, int pos, int len, const char *buf) {
 
   n->length = std::max(pos + w_size, n->length);
   VirtualDisk::instance().flushInode(n->id);
-
-  if (n->second_index > 0) {
-    VirtualDisk::instance().flushBlock(n->second_index);
-  }
 
   LOG("共写入%d字节\n", w_size);
   return w_size;

@@ -4,7 +4,7 @@
 
 本项目使用 C++17 在 Linux 环境中模拟一个多用户、多级目录文件系统。程序使用本地文件 `MyFileSystem` 作为虚拟磁盘，在其上组织超级块、inode 区和数据块区，并提供接近命令行文件系统的交互方式。
 
-项目在基础文件操作之外，还实现了多级路径、持久化、硬链接、复制与移动、二级索引、用户组、文件权限、目录权限、空间统计和 inode 信息展示等功能。
+项目在基础文件操作之外，还实现了多级路径、持久化、硬链接、复制与移动、混合索引、用户组、密码修改、文件权限、目录权限、空间统计和 inode 信息展示等功能。
 
 v3 在保留简单磁盘结构体的同时，引入少量职责明确的类：`VirtualDisk`、`VolumeManager`、`InodeAllocator`、`BlockAllocator`、`BlockMapper`、`FileStore`、`FileService`、`DirectoryStore`、`PathResolver`、`AccessControl`、`Session`、`UserManager`、`FileSystem` 和 `CommandShell`。设计重点是加强内聚、降低耦合，不追求复杂类层次。
 
@@ -90,7 +90,7 @@ ctest --test-dir build-sanitize --output-on-failure
 DEMO_DELAY=1.5 ./scripts/demo_acceptance.sh
 ```
 
-脚本会在独立临时目录中创建用于演示的文件卷和本地导入文件，不会覆盖项目根目录中的 `MyFileSystem`。演示覆盖初始化、路径、文件 IO、打开模式、链接、复制、移动、大文件导入、二级索引、空间统计、用户组、文件权限、目录权限、递归删除和退出保存。
+脚本会在独立临时目录中创建用于演示的文件卷和本地导入文件，不会覆盖项目根目录中的 `MyFileSystem`。演示覆盖初始化、路径、文件 IO、打开模式、链接、复制、移动、大文件导入、混合索引、空间统计、用户组、文件权限、目录权限、递归删除和退出保存。
 
 ## 3. 目录结构
 
@@ -123,7 +123,7 @@ NEU-OS-filesystem_v3/
 │   ├── volume_manager.cpp         # 文件卷挂载、格式化、重建和系统初始化
 │   ├── inode_allocator.cpp        # inode 位图分配、释放和统计
 │   ├── block_allocator.cpp        # 数据块成组链接分配、释放和统计
-│   ├── block_mapper.cpp           # 直接块、二级索引映射和块回收
+│   ├── block_mapper.cpp           # 直接、一级/二级/三级间接索引映射和块回收
 │   ├── file.cpp                   # FileStore inode 生命周期和原始字节流 IO
 │   ├── file_service.cpp           # 权限、打开模式和用户态读写追加语义
 │   ├── directory_store.cpp        # 定长目录项读写、复用和尾部压缩
@@ -176,7 +176,7 @@ NEU-OS-filesystem_v3/
 | 兼容入口层 | `head.h` / `src/directory.cpp` 等 | 聚合旧自由函数签名，并转发给所属模块 |
 | 用户态文件 IO 层 | `FileService` | 文件权限、打开状态、打开模式和用户态读写追加 |
 | 文件存储层 | `FileStore` | inode 生命周期、原始字节 IO 和截断 |
-| 块映射层 | `BlockMapper` | 直接块、二级索引映射和文件占用块回收 |
+| 块映射层 | `BlockMapper` | 直接块、一级/二级/三级间接索引映射和文件占用块回收 |
 | 文件卷管理层 | `VolumeManager` | 挂载、格式化、旧格式重建、系统元数据初始化、`df/free` |
 | 资源分配层 | `InodeAllocator` / `BlockAllocator` | inode 位图和数据块成组链接空闲栈的分配、回收与统计 |
 | 虚拟磁盘层 | `VirtualDisk` | 排他锁、文件描述符、`mmap()` 生命周期、物理地址访问和刷新 |
@@ -219,10 +219,11 @@ BlockMapper --------> BlockAllocator
 | `DISK_SIZE` | 约 `50MB` | 虚拟磁盘大小 |
 | `MAX_BLOCK_NUMBER` | `12412` | 数据块槽位数，编号范围为 `0 ... 12411` |
 | `MAX_INODE_NUMBER` | `12412` | inode 槽位数，编号范围为 `0 ... 12411` |
-| `MAX_FIRST_INDEX` | `10` | inode 中的直接块数量 |
-| `MAX_SECOND_INDEX` | `1024` | 一个二级索引块可保存的块号数量 |
-| `MAX_FILE_SIZE` | `4235264` 字节 | 单文件最大长度 |
-| `FS_FORMAT_VERSION` | `3` | 当前文件卷格式版本 |
+| `INODE_ADDRESS_COUNT` | `10` | inode 中的地址槽数量 |
+| `DIRECT_INDEX_COUNT` | `7` | 直接块地址槽数量 |
+| `INDEX_BLOCK_POINTERS` | `1024` | 一个索引块可保存的块号数量 |
+| `MAX_FILE_SIZE` | `50765824` 字节 | 单文件最大长度，已扣除索引块和基础系统块开销 |
+| `FS_FORMAT_VERSION` | `4` | 当前文件卷格式版本 |
 
 虚拟磁盘布局如下：
 
@@ -266,22 +267,20 @@ struct inode {
   int length;
   int link_count;
   int mode;
-  union {
-    int second_index;
-    int parent_inode;
-  };
+  int parent_inode;
   char owner_name[MAX_NAME_LENGTH];
   char group_name[MAX_NAME_LENGTH];
-  int first_index[MAX_FIRST_INDEX];
+  int address[INODE_ADDRESS_COUNT];
 };
 ```
 
-联合体字段按文件类型解释：
-
 | 字段 | 使用场景 |
 | --- | --- |
-| `second_index` | 普通文件的二级索引块编号 |
 | `parent_inode` | 目录的父目录 inode 编号 |
+| `address[0..6]` | 直接数据块 |
+| `address[7]` | 一级间接索引块 |
+| `address[8]` | 二级间接索引块 |
+| `address[9]` | 三级间接索引块 |
 
 inode 保持固定 `128` 字节，同时显式保存链接计数、权限、owner 和 group。文件名只保存在目录项中；硬链接由多个目录项引用同一个 inode 表达。
 
@@ -318,7 +317,7 @@ struct indexBlock {
 };
 ```
 
-两者大小均为一个块。`indexBlock` 用于保存二级索引指向的数据块编号。
+两者大小均为一个块。`indexBlock` 可保存数据块编号，也可保存下一级索引块编号。
 
 #### `dirEntry`
 
@@ -355,17 +354,28 @@ struct groupEntry {
 `BlockMapper::get()` 屏蔽了物理索引细节。上层只需要把文件视为按块编号访问的字节流。
 
 ```text
-文件逻辑块 0 ... 9       -> inode.first_index[]
-文件逻辑块 10 ... 1033   -> inode.second_index -> indexBlock.data_block[]
+逻辑块 0 ... 6
+  -> inode.address[0..6]                         直接索引
+
+逻辑块 7 ... 1030
+  -> inode.address[7] -> indexBlock              一级间接索引
+
+逻辑块 1031 ...
+  -> inode.address[8] -> indexBlock -> indexBlock
+                                                 二级间接索引
+
+更大文件
+  -> inode.address[9] -> indexBlock -> indexBlock -> indexBlock
+                                                 三级间接索引
 ```
 
 直接块区域最多容纳：
 
 ```text
-10 * 4096 = 40960 字节
+7 * 4096 = 28672 字节
 ```
 
-文件超过该长度后，系统自动分配二级索引块。可以通过 `stat file_name` 查看 `[second]` 和 `[second_data]`。
+文件超过直接块区域后，系统自动按需分配一级间接索引块；超过一级间接范围后，继续分配二级间接索引块。当前虚拟磁盘约 `50MB`，实际最大文件会落在二级间接范围内，三级间接地址槽已经实现但通常不会被该容量触发。可以通过 `stat file_name` 查看 `[single]`、`[double]`、`[triple]` 以及对应数据块列表。
 
 ### 4.5 块分配、持久化与一致性
 
@@ -476,8 +486,8 @@ owner | group | other
 
 | 模块与函数 | 作用 |
 | --- | --- |
-| `BlockMapper::get()` | 将文件逻辑块映射为直接块或二级索引块，按需分配 |
-| `BlockMapper::releaseFrom()` | 回收指定逻辑块之后的数据块，必要时回收空二级索引块 |
+| `BlockMapper::get()` | 将文件逻辑块映射为直接块或间接索引块，按需分配 |
+| `BlockMapper::releaseFrom()` | 回收指定逻辑块之后的数据块，必要时回收空索引块 |
 | `BlockMapper::releaseAll()` | 回收 inode 占用的全部数据块 |
 | `FileStore::create()` | 创建 inode 并初始化默认权限 |
 | `FileStore::remove()` | 通过 `BlockMapper` 释放文件占用块并清空 inode |
@@ -549,7 +559,7 @@ owner | group | other
 | 函数 | 作用 |
 | --- | --- |
 | `UserManager::login()` / `exists()` / `currentUser()` | 登录、检查用户是否存在、获取当前用户 |
-| `UserManager::addUser()` / `deleteUser()` / `showUsers()` | 管理用户 |
+| `UserManager::addUser()` / `deleteUser()` / `changePassword()` / `showUsers()` | 管理用户 |
 | `UserManager::addGroup()` / `addUserToGroup()` / `showGroups()` | 管理用户组 |
 | `UserManager::canManage()` / `inGroup()` | 为访问控制提供树状管理关系和组成员判断 |
 | `LogIn()` | 校验用户名和密码并切换当前用户 |
@@ -558,6 +568,7 @@ owner | group | other
 | `Validate()` | 根据树状用户关系判断管理权限 |
 | `UserAdd()` | 新增用户，父用户为当前操作者 |
 | `UserDel()` | 删除用户，并重新连接其子用户的父级关系 |
+| `UserPasswd()` | 修改用户密码；root 可修改任意用户，普通用户只能修改自己 |
 | `ShowUsers()` | 输出用户列表 |
 | `GroupAdd()` | 新增用户组 |
 | `UserModGroup()` | 将用户加入指定组 |
@@ -598,6 +609,7 @@ owner | group | other
 | `deldir dir_name` | 递归删除目录 |
 | `cd dir_name` | 改变当前目录，支持绝对路径、相对路径、`.` 和 `..` |
 | `dir` | 列出当前目录内容 |
+| `tree [dir_name]` | 递归显示当前目录或指定目录的文件树 |
 | `rename old_name new_name` | 重命名文件或目录 |
 | `copy file_name dst_dir` | 复制文件到目标目录 |
 | `move file_name dst_dir` | 移动文件到目标目录 |
@@ -622,6 +634,7 @@ owner | group | other
 | `chgrp group file_name` | 修改文件所属组 |
 | `useradd user_name passwd` | 新增用户，父用户为当前用户 |
 | `userdel user_name` | 删除用户 |
+| `passwd [user_name] passwd` | 修改密码；省略 `user_name` 时修改当前用户密码 |
 | `users` | 列出用户 |
 | `login user_name` | 切换用户，随后输入密码 |
 | `groupadd group_name` | 新增用户组 |
@@ -633,7 +646,7 @@ owner | group | other
 | 命令 | 说明 |
 | --- | --- |
 | `format` | 重新格式化文件卷并切换回 `root` |
-| `stat file_name` | 展示 inode、owner、group、mode、size、link、直接块和二级索引 |
+| `stat file_name` | 展示 inode、owner、group、mode、size、link 和混合索引信息 |
 | `df` | 展示块和 inode 使用情况 |
 | `free` | `df` 的同义命令 |
 | `log` | 开关底层块读写日志 |
@@ -719,7 +732,7 @@ create denied nope
 - `read known` 成功，因为路径可穿越且文件本身允许读取。
 - `create denied nope` 失败，因为其他用户没有目录 `w` 权限。
 
-### 7.5 本地导入与二级索引
+### 7.5 本地导入与混合索引
 
 先在本地终端创建一个超过直接块区域的文件：
 
@@ -737,7 +750,7 @@ stat /big
 df
 ```
 
-因为 `49152 > 10 * 4096`，`stat` 应输出非零的 `[second]` 和 `[second_data]`。
+因为 `49152 > 7 * 4096`，`stat` 应输出非零的 `[single]` 和 `[single_data]`。如果写入偏移超过 `(7 + 1024) * 4096`，则会继续触发 `[double]`、`[double_index]` 和 `[double_data]`。
 
 ### 7.6 持久化
 
@@ -779,7 +792,7 @@ saved
 | `2` | 多级目录、`.`、`..`、创建时写入、基础 IO |
 | `3` | `r/w/rw` 打开模式控制 |
 | `4` | 复制、重命名、移动、硬链接和 `unlink` |
-| `5` | 本地大文件导入、二级索引、`df/free` |
+| `5` | 本地大文件导入、混合索引、`df/free` |
 | `6` | 用户、用户组、`chmod/chgrp` 文件访问控制 |
 | `7` | 目录 `r/w/x` 权限分离 |
 | `8` | 递归删除与空间回收 |
@@ -811,6 +824,7 @@ saved
 | `test_exclusive_lock.sh` | 拒绝第二个进程并发挂载同一文件卷 |
 | `test_default_users.sh` | 默认用户 |
 | `test_paths.sh` | 绝对路径、相对路径、多级路径 |
+| `test_tree.sh` | 递归目录树展示和权限受限目录提示 |
 | `test_open_semantics.sh` | 打开与关闭语义 |
 | `test_open_modes.sh` | `r/w/rw` 模式 |
 | `test_create_with_content.sh` | 创建时一次性写入 |
@@ -822,10 +836,12 @@ saved
 | `test_directory_permissions.sh` | 目录 `r/w/x` 权限 |
 | `test_directory_mutation_permissions.sh` | 目录写权限对增删改操作的约束 |
 | `test_groups.sh` | 用户组、`chgrp` 和组权限 |
-| `test_stat_df.sh` | `stat`、`df/free` 和二级索引展示 |
+| `test_stat_df.sh` | `stat`、`df/free` 和一级间接索引展示 |
 | `test_stat_variants.sh` | `stat` 对目录和真正硬链接的展示 |
 | `test_internal_metadata.sh` | 隐藏内部元数据，同时验证用户组命令仍可使用 |
-| `test_load_large_index.sh` | 本地导入与二级索引 |
+| `test_load_large_index.sh` | 本地导入与一级间接索引 |
+| `test_multi_level_index.sh` | 稀疏写入触发二级间接索引 |
+| `test_passwd.sh` | root 和普通用户修改密码 |
 | `test_persistence.sh` | 保存和重新打开虚拟磁盘 |
 | `test_recursive_delete_df.sh` | 递归删除和空间回收 |
 | `test_directory_truncate.sh` | 目录跨块增长后删除尾项时回收多余目录块 |
@@ -837,7 +853,7 @@ saved
 
 | 脚本 | 覆盖内容 |
 | --- | --- |
-| `test_delete_large_file_releases_index.sh` | 删除大文件时回收二级索引块 |
+| `test_delete_large_file_releases_index.sh` | 删除大文件时回收间接索引块 |
 | `test_copy_closed_source.sh` | 复制关闭状态的源文件仍使用内部原始 IO |
 | `test_directory_slot_reuse.sh` | 新目录项复用已删除空槽 |
 | `test_rename_directory_cycle.sh` | 拒绝将目录移动到自身或子目录 |
@@ -861,11 +877,11 @@ saved
 | 初始化、默认用户、格式化、版本检测 | `test_volume_init`、`test_smoke.sh`、`test_default_users.sh`、`test_format.sh`、`test_format_version.sh` | 0、1 |
 | 单活跃进程排他锁 | `test_exclusive_lock.sh` | 1 |
 | 基础 IO、打开模式、空格文本 | `test_open_semantics.sh`、`test_open_modes.sh`、`test_create_with_content.sh`、`test_text_with_spaces.sh` | 2、3 |
-| 多级路径、`.` 与 `..` | `test_paths.sh` | 2 |
+| 多级路径、`.`、`..` 与文件树展示 | `test_paths.sh`、`test_tree.sh` | 2 |
 | 复制、移动、重命名、真正硬链接 | `test_unlink.sh`、`test_stat_variants.sh`、`test_link_copy_move.sh` | 4 |
 | inode 与数据块独立分配、空间回收 | `test_inode_alloc`、`test_alloc`、`test_recursive_delete_df.sh`、`test_directory_truncate.sh` | 5、8 |
-| 二级索引、本地导入、稀疏文件 | `test_maxlength`、`test_sparse_read`、`test_load_large_index.sh` | 5 |
-| 用户、用户组、文件权限 | `test_permissions.sh`、`test_access_control.sh`、`test_groups.sh` | 6 |
+| 混合索引、本地导入、稀疏文件 | `test_maxlength`、`test_sparse_read`、`test_load_large_index.sh`、`test_multi_level_index.sh` | 5 |
+| 用户、用户组、密码和文件权限 | `test_permissions.sh`、`test_access_control.sh`、`test_groups.sh`、`test_passwd.sh` | 6 |
 | 目录 `r/w/x` 权限 | `test_directory_permissions.sh`、`test_directory_mutation_permissions.sh` | 7 |
 | 持久化和边界输入 | `test_persistence.sh`、`test_edges.sh`、`test_misc_commands.sh` | 9 |
 | 旧自由函数兼容入口 | `test_compat_api` | 全流程回归 |
@@ -874,7 +890,7 @@ saved
 
 当前版本适合课程设计演示和功能验证，仍有一些可以继续优化的方向：
 
-- 文件只实现直接索引加一层二级索引，没有继续扩展三级索引。
+- 文件实现了直接索引、一级间接、二级间接和三级间接地址槽；由于当前虚拟卷约 `50MB`，实际最大文件通常只会触发到二级间接索引。
 - 目录使用父目录编号表达 `..`，`.` 与 `..` 由路径解析器合成，不在目录文件中显式保存。
 - 普通文件的执行权限位可保存和展示，但没有实现可执行文件加载。
 - 打开文件表保存在进程运行时内存中，重启后不会保留打开状态。

@@ -6,6 +6,7 @@
 bool Validate(const char *owner, const char *worker);
 bool UserAdd(const char *name, const char *passwd, const char *parent);
 bool UserDel(const char *name);
+bool UserPasswd(const char *name, const char *passwd);
 bool ShowUsers();
 bool GroupAdd(const char *name);
 bool UserModGroup(const char *user, const char *group);

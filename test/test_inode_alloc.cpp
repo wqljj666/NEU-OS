@@ -8,7 +8,7 @@ int main() {
 
   int inode_id = NewFile(FILE_TYPE, "empty", "root");
   assert(inode_id > 0);
-  for (int index : GetInode(inode_id)->first_index) {
+  for (int index : GetInode(inode_id)->address) {
     assert(index == 0);
   }
 

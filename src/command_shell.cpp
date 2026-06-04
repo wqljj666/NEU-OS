@@ -37,6 +37,7 @@ void CommandShell::showHelp() const {
   std::cout << "---stat file_name-----------------显示文件inode信息\n";
   std::cout << "---df/free------------------------显示文件卷空间使用情况\n";
   std::cout << "---dir----------------------------显示当前目录中的目录和文件\n";
+  std::cout << "---tree [dir_name]----------------递归显示目录树\n";
   std::cout << "---cd dir_name -------------------改变当前目录\n";
   std::cout << "---mkdir director_name------------建立目录\n";
   std::cout << "---open file_name [r|w|rw|a]------打开文件\n";
@@ -49,6 +50,7 @@ void CommandShell::showHelp() const {
   std::cout << "---copy name des_director_name----复制文件到目录\n";
   std::cout << "---useradd user_name passwd-------新增用户\n";
   std::cout << "---userdel user_name--------------删除用户\n";
+  std::cout << "---passwd [user_name] passwd------修改用户密码\n";
   std::cout << "---login user_name----------------登录其他用户\n";
   std::cout << "---logout-------------------------退出系统\n";
   std::cout << "---users--------------------------显示所有用户\n";
@@ -139,6 +141,10 @@ bool CommandShell::executeLine(const std::string &line) {
     fs.createDirectory(path);
   } else if (command == "dir") {
     fs.listDirectory();
+  } else if (command == "tree") {
+    std::string path;
+    input >> path;
+    fs.printTree(path);
   } else if (command == "cd") {
     std::string path;
     input >> path;
@@ -216,6 +222,16 @@ bool CommandShell::executeLine(const std::string &line) {
     std::string name;
     input >> name;
     users.deleteUser(name);
+  } else if (command == "passwd") {
+    std::string first, second;
+    input >> first >> second;
+    if (first.empty()) {
+      fprintf(stderr, "参数不足\n");
+    } else if (second.empty()) {
+      users.changePassword(users.currentUser().user_name, first);
+    } else {
+      users.changePassword(first, second);
+    }
   } else if (command == "users") {
     users.showUsers();
   } else if (command == "groupadd") {

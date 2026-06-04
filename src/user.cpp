@@ -199,6 +199,38 @@ bool UserDel(const char *name) {
   return true;
 }
 
+bool UserPasswd(const char *name, const char *passwd) {
+  int index = exist(name);
+  if (index < 0) {
+    fprintf(stderr, "该用户不存在\n");
+    return false;
+  }
+
+  if (passwd == nullptr || strlen(passwd) >= MAX_PASSWD_LENGTH) {
+    fprintf(stderr, "密码过长\n");
+    return false;
+  }
+
+  const char *current = GetCurrentUser()->user_name;
+  if (strcmp(current, "root") != 0 && strcmp(current, name) != 0) {
+    fprintf(stderr, "无权限\n");
+    return false;
+  }
+
+  userEntry entry;
+  FileService::instance().readEntry(VirtualDisk::instance().superBlockAt()->user_info_id, index,
+                                    sizeof(userEntry), (char *)&entry);
+  memset(entry.user_passwd, 0, sizeof(entry.user_passwd));
+  strncpy(entry.user_passwd, passwd, MAX_PASSWD_LENGTH - 1);
+  FileService::instance().writeEntry(VirtualDisk::instance().superBlockAt()->user_info_id, index,
+                                     sizeof(entry), (const char *)&entry);
+
+  if (strcmp(current, name) == 0) {
+    Session::instance().setCurrentUser(entry);
+  }
+  return true;
+}
+
 bool ShowUsers() {
   inode *n = VirtualDisk::instance().inodeAt(VirtualDisk::instance().superBlockAt()->user_info_id);
   int len = n->length / sizeof(userEntry);
