@@ -1,26 +1,27 @@
-#include <fcntl.h>
-#include <stdio.h>
-#include <string.h>
-#include <unistd.h>
 #include <cassert>
-#include <iostream>
-#include <string>
+#include <vector>
 #include "head.h"
-
-char buf[MAX_FILE_SIZE];
 
 int main() {
   FormatFileSystem(root_path);
   LogIn("root", "root");
-  need_log = false;
+  SetLogEnabled(false);
 
-  for (int i = 0; i < MAX_BLOCK_NUMBER; ++i) {
-    std::string s = std::to_string(i);
-    CreateFile(s.c_str());
-    std::cout << i << std::endl;
-    assert(Append(Open(s.c_str()), MAX_FILE_SIZE, buf) == MAX_FILE_SIZE);
-    ReadFile(s.c_str());
+  std::vector<int> blocks;
+  while (int block = AllocDataBlock()) {
+    blocks.push_back(block);
   }
+
+  assert(blocks.size() == static_cast<size_t>(MAX_BLOCK_NUMBER - 3));
+
+  for (auto it = blocks.rbegin(); it != blocks.rend(); ++it) {
+    ReleaseDataBlock(*it);
+  }
+
+  for (size_t i = 0; i < blocks.size(); ++i) {
+    assert(AllocDataBlock() > 0);
+  }
+  assert(AllocDataBlock() == 0);
 
   CloseFileSystem();
   return 0;

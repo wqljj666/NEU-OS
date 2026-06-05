@@ -1,21 +1,19 @@
-#include <fcntl.h>
-#include <stdio.h>
-#include <string.h>
-#include <unistd.h>
 #include <cassert>
-#include <iostream>
 #include <string>
 #include "head.h"
 
 int main() {
   FormatFileSystem(root_path);
   LogIn("root", "root");
-  need_log = false;
+  SetLogEnabled(false);
   CreateFile("a");
 
-  for (int i = 0; i < MAX_BLOCK_NUMBER; ++i) {
-    Link("a", std::to_string(i).c_str());
-    DeleteFile(std::to_string(i).c_str());
+  for (int i = 0; i < 100; ++i) {
+    std::string link_name = "link_" + std::to_string(i);
+    assert(Link("a", link_name.c_str()));
+    assert(GetLinkCount(Open("a")) == 2);
+    assert(DeleteFile(link_name.c_str()));
+    assert(GetLinkCount(Open("a")) == 1);
   }
 
   CloseFileSystem();

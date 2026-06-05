@@ -1,4 +1,7 @@
 build/
+build-*/
 .vscode
 .VSCodeCounter/
 .cache/
+MyFileSystem
+test-logs/
