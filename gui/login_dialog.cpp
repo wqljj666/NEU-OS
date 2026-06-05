@@ -11,24 +11,24 @@
 
 LoginDialog::LoginDialog(IFileSystemClient *client, QWidget *parent)
     : QDialog(parent), client_(client) {
-  setWindowTitle("NEU-OS Login");
+  setWindowTitle("NEU-OS 文件系统登录");
   resize(380, 200);
 
-  format_ = new QCheckBox("Format a new file system volume");
+  format_ = new QCheckBox("初始化新的文件系统卷");
   user_ = new QLineEdit("root");
   password_ = new QLineEdit("root");
   password_->setEchoMode(QLineEdit::Password);
-  message_ = new QLabel("Choose whether to format the volume, then log in.");
+  message_ = new QLabel("请选择是否初始化文件系统卷，然后登录。");
   message_->setWordWrap(true);
 
   auto *form = new QFormLayout;
   form->addRow(format_);
-  form->addRow("User", user_);
-  form->addRow("Password", password_);
+  form->addRow("用户名", user_);
+  form->addRow("密码", password_);
 
   auto *buttons = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-  buttons->button(QDialogButtonBox::Ok)->setText("Login");
-  buttons->button(QDialogButtonBox::Cancel)->setText("Cancel");
+  buttons->button(QDialogButtonBox::Ok)->setText("登录");
+  buttons->button(QDialogButtonBox::Cancel)->setText("取消");
 
   auto *layout = new QVBoxLayout;
   layout->addLayout(form);
@@ -43,7 +43,7 @@ LoginDialog::LoginDialog(IFileSystemClient *client, QWidget *parent)
 void LoginDialog::handleLogin() {
   OperationResult mounted = client_->mount(format_->isChecked());
   if (!mounted.ok) {
-    QMessageBox::critical(this, "Mount Failed", QString::fromStdString(mounted.message));
+    QMessageBox::critical(this, "挂载失败", QString::fromStdString(mounted.message));
     return;
   }
 
@@ -51,7 +51,7 @@ void LoginDialog::handleLogin() {
       client_->login(user_->text().toStdString(), password_->text().toStdString());
   message_->setText(QString::fromStdString(logged_in.message));
   if (!logged_in.ok) {
-    QMessageBox::warning(this, "Login Failed", QString::fromStdString(logged_in.message));
+    QMessageBox::warning(this, "登录失败", QString::fromStdString(logged_in.message));
     return;
   }
   accept();

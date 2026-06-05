@@ -31,7 +31,7 @@ template <typename Fn>
 OperationResult withCommandLock(Fn action) {
   CommandLock lock;
   if (!lock.locked()) {
-    return {false, "Failed to lock the filesystem for this operation."};
+    return {false, "无法为本次操作锁定文件系统。"};
   }
   return action();
 }
@@ -41,40 +41,40 @@ OperationResult withCommandLock(Fn action) {
 OperationResult LocalFileSystemClient::mount(bool format) {
   bool ok = format ? VolumeManager::instance().format(root_path)
                    : VolumeManager::instance().open(root_path);
-  return result(ok, format ? "Volume formatted and mounted." : "Volume mounted.",
-                "Failed to mount volume.");
+  return result(ok, format ? "文件系统卷已格式化并挂载。" : "文件系统卷已挂载。",
+                "挂载文件系统卷失败。");
 }
 
 OperationResult LocalFileSystemClient::formatVolume() {
   if (currentUser() != "root") {
-    return {false, "Only root can format the volume."};
+    return {false, "只有 root 用户可以格式化文件系统卷。"};
   }
 
   bool ok = VolumeManager::instance().format(root_path);
   if (!ok) {
-    return {false, "Failed to format volume."};
+    return {false, "格式化文件系统卷失败。"};
   }
   UserManager::instance().login("root", "root");
-  return {true, "Volume formatted. Current user reset to root."};
+  return {true, "文件系统卷已格式化，当前用户已重置为 root。"};
 }
 
 OperationResult LocalFileSystemClient::close() {
-  return result(VolumeManager::instance().close(), "Volume closed.", "Failed to close volume.");
+  return result(VolumeManager::instance().close(), "文件系统卷已关闭。", "关闭文件系统卷失败。");
 }
 
 OperationResult LocalFileSystemClient::login(const std::string &user,
                                              const std::string &password) {
   return withCommandLock([&]() {
-    return result(UserManager::instance().login(user.c_str(), password.c_str()), "Login successful.",
-                  "Login failed.");
+    return result(UserManager::instance().login(user.c_str(), password.c_str()), "登录成功。",
+                  "登录失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::changePassword(const std::string &user,
                                                       const std::string &password) {
   return withCommandLock([&]() {
-    return result(UserManager::instance().changePassword(user, password), "Password updated.",
-                  "Failed to update password.");
+    return result(UserManager::instance().changePassword(user, password), "密码已更新。",
+                  "更新密码失败。");
   });
 }
 
@@ -115,173 +115,173 @@ std::string LocalFileSystemClient::currentPath() const {
 
 OperationResult LocalFileSystemClient::changeDirectory(const std::string &path) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().changeDirectory(path), "Directory changed.",
-                  "Failed to change directory.");
+    return result(FileSystem::instance().changeDirectory(path), "目录切换成功。",
+                  "目录切换失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::createDirectory(const std::string &path) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().createDirectory(path), "Directory created.",
-                  "Failed to create directory.");
+    return result(FileSystem::instance().createDirectory(path), "目录创建成功。",
+                  "目录创建失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::createFile(const std::string &path,
                                                   const std::string &content) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().createFile(path, content), "File created.",
-                  "Failed to create file.");
+    return result(FileSystem::instance().createFile(path, content), "文件创建成功。",
+                  "文件创建失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::deleteFile(const std::string &path) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().deleteFile(path), "File deleted.", "Failed to delete file.");
+    return result(FileSystem::instance().deleteFile(path), "文件删除成功。", "文件删除失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::deleteDirectory(const std::string &path) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().deleteDirectory(path), "Directory deleted.",
-                  "Failed to delete directory.");
+    return result(FileSystem::instance().deleteDirectory(path), "目录删除成功。",
+                  "目录删除失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::rename(const std::string &source,
                                               const std::string &destination) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().rename(source, destination), "Rename successful.",
-                  "Rename failed.");
+    return result(FileSystem::instance().rename(source, destination), "重命名成功。",
+                  "重命名失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::copy(const std::string &source,
                                             const std::string &destination_dir) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().copy(source, destination_dir), "Copy successful.",
-                  "Copy failed.");
+    return result(FileSystem::instance().copy(source, destination_dir), "复制成功。",
+                  "复制失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::move(const std::string &source,
                                             const std::string &destination_dir) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().move(source, destination_dir), "Move successful.",
-                  "Move failed.");
+    return result(FileSystem::instance().move(source, destination_dir), "移动成功。",
+                  "移动失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::link(const std::string &source,
                                             const std::string &destination) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().link(source, destination), "Link created.",
-                  "Failed to create link.");
+    return result(FileSystem::instance().link(source, destination), "硬链接创建成功。",
+                  "硬链接创建失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::loadLocalFile(const std::string &local_path,
                                                      const std::string &destination) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().load(local_path, destination), "Import successful.",
-                  "Import failed.");
+    return result(FileSystem::instance().load(local_path, destination), "导入成功。",
+                  "导入失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::openFile(const std::string &path, const std::string &mode) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().openFile(path, mode) > 0, "File opened.", "Open failed.");
+    return result(FileSystem::instance().openFile(path, mode) > 0, "文件打开成功。", "打开文件失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::closeFile(const std::string &path) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().closeFile(path), "File closed.", "Close failed.");
+    return result(FileSystem::instance().closeFile(path), "文件关闭成功。", "关闭文件失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::readFile(const std::string &path, std::string *content) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().readFileContent(path, content), "Read successful.",
-                  "Read failed. Make sure the file is open with read permission.");
+    return result(FileSystem::instance().readFileContent(path, content), "读取成功。",
+                  "读取失败，请确认文件已用读权限打开。");
   });
 }
 
 OperationResult LocalFileSystemClient::writeFile(const std::string &path, int position,
                                                  const std::string &content) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().writeFile(path, position, content), "Write successful.",
-                  "Write failed. Make sure the file is open with write permission.");
+    return result(FileSystem::instance().writeFile(path, position, content), "写入成功。",
+                  "写入失败，请确认文件已用写权限打开。");
   });
 }
 
 OperationResult LocalFileSystemClient::appendFile(const std::string &path,
                                                   const std::string &content) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().appendFile(path, content), "Append successful.",
-                  "Append failed. Make sure the file is open with write permission.");
+    return result(FileSystem::instance().appendFile(path, content), "追加成功。",
+                  "追加失败，请确认文件已用写权限打开。");
   });
 }
 
 OperationResult LocalFileSystemClient::chmod(const std::string &path, int mode) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().chmod(path, mode), "Mode updated.", "chmod failed.");
+    return result(FileSystem::instance().chmod(path, mode), "权限已更新。", "chmod 执行失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::chgrp(const std::string &path, const std::string &group) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().chgrp(path, group), "Group updated.", "chgrp failed.");
+    return result(FileSystem::instance().chgrp(path, group), "所属组已更新。", "chgrp 执行失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::listDirectory(std::vector<DirectoryEntryInfo> *entries) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().listDirectoryEntries(entries), "Directory refreshed.",
-                  "Failed to read directory.");
+    return result(FileSystem::instance().listDirectoryEntries(entries), "目录已刷新。",
+                  "读取目录失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::stat(const std::string &path, FileInfo *info) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().statInfo(path, info), "Stat loaded.", "Failed to load stat.");
+    return result(FileSystem::instance().statInfo(path, info), "属性信息已加载。", "加载属性信息失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::tree(const std::string &path, std::string *text) {
   return withCommandLock([&]() {
-    return result(FileSystem::instance().treeText(path, text), "Tree generated.",
-                  "Failed to generate tree.");
+    return result(FileSystem::instance().treeText(path, text), "目录树已生成。",
+                  "生成目录树失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::diskUsage(VolumeUsageInfo *usage) {
   if (usage == nullptr) {
-    return {false, "Missing output buffer."};
+    return {false, "缺少输出缓冲区。"};
   }
   return withCommandLock([&]() {
     *usage = VolumeManager::instance().usageInfo();
-    return OperationResult{true, "Disk usage refreshed."};
+    return OperationResult{true, "空间统计已刷新。"};
   });
 }
 
 OperationResult LocalFileSystemClient::openFiles(std::vector<OpenFileInfo> *files) {
   if (files == nullptr) {
-    return {false, "Missing output buffer."};
+    return {false, "缺少输出缓冲区。"};
   }
   return withCommandLock([&]() {
     *files = Session::instance().openFiles();
-    return OperationResult{true, "Open file list refreshed."};
+    return OperationResult{true, "打开文件表已刷新。"};
   });
 }
 
 OperationResult LocalFileSystemClient::listUsers(std::vector<UserInfo> *users) {
   if (users == nullptr) {
-    return {false, "Missing output buffer."};
+    return {false, "缺少输出缓冲区。"};
   }
   return withCommandLock([&]() {
     *users = UserManager::instance().listUsers();
-    return OperationResult{true, "User list refreshed."};
+    return OperationResult{true, "用户列表已刷新。"};
   });
 }
 
@@ -290,37 +290,37 @@ OperationResult LocalFileSystemClient::addUser(const std::string &name,
   return withCommandLock([&]() {
     return result(UserManager::instance().addUser(name, password,
                                                   UserManager::instance().currentUser().user_name),
-                  "User added.", "Failed to add user.");
+                  "用户添加成功。", "添加用户失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::deleteUser(const std::string &name) {
   return withCommandLock([&]() {
-    return result(UserManager::instance().deleteUser(name), "User deleted.", "Failed to delete user.");
+    return result(UserManager::instance().deleteUser(name), "用户删除成功。", "删除用户失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::listGroups(std::vector<GroupInfo> *groups) {
   if (groups == nullptr) {
-    return {false, "Missing output buffer."};
+    return {false, "缺少输出缓冲区。"};
   }
   return withCommandLock([&]() {
     *groups = UserManager::instance().listGroups();
-    return OperationResult{true, "Group list refreshed."};
+    return OperationResult{true, "用户组列表已刷新。"};
   });
 }
 
 OperationResult LocalFileSystemClient::addGroup(const std::string &name) {
   return withCommandLock([&]() {
-    return result(UserManager::instance().addGroup(name), "Group added.", "Failed to add group.");
+    return result(UserManager::instance().addGroup(name), "用户组添加成功。", "添加用户组失败。");
   });
 }
 
 OperationResult LocalFileSystemClient::addUserToGroup(const std::string &user,
                                                       const std::string &group) {
   return withCommandLock([&]() {
-    return result(UserManager::instance().addUserToGroup(user, group), "User added to group.",
-                  "Failed to add user to group.");
+    return result(UserManager::instance().addUserToGroup(user, group), "用户已加入用户组。",
+                  "将用户加入用户组失败。");
   });
 }
 
@@ -329,6 +329,6 @@ bool LocalFileSystemClient::logEnabled() const { return VirtualDisk::instance().
 OperationResult LocalFileSystemClient::toggleLog() {
   return withCommandLock([&]() {
     bool enabled = VirtualDisk::instance().toggleLog();
-    return OperationResult{true, enabled ? "Block IO logging enabled." : "Block IO logging disabled."};
+    return OperationResult{true, enabled ? "块 IO 日志已开启。" : "块 IO 日志已关闭。"};
   });
 }
