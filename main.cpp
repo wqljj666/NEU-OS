@@ -48,6 +48,9 @@ int main() {
   system("clear");
   std::cout << "登陆成功！欢迎您，" << users.currentUser().user_name << std::endl;
 
+
+  
+  // 真正复杂的命令解析并不写在 main 里，而是交给 CommandShell。
   CommandShell shell;
   shell.showHelp();
   shell.run();

@@ -6,6 +6,11 @@ UserManager &UserManager::instance() {
   return manager;
 }
 
+// UserManager 是 C++ 封装层，底层仍复用 user.cpp 中的兼容函数。
+// 这样既保留原项目接口，又让 FileSystem/CommandShell 以对象方式调用。
+// 验收讲解时可以把 UserManager 看成“用户子系统门面”：
+// CommandShell 不直接读写 user_info/group_info，而是通过这里调用持久化用户管理能力。
+
 bool UserManager::login(const char *name, const char *password) { return LogIn(name, password); }
 
 bool UserManager::exists(const std::string &name) const { return Exist(name.c_str()); }

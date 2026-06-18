@@ -59,10 +59,10 @@ send() {
   pause
 }
 
-probe_multi_terminal() {
+demo_multi_terminal_interaction() {
   local raw_log="$LOG_DIR/demo_multi_terminal.raw.log"
-  printf '\n>>> 启动第二个终端，验证命令级锁下的多端挂载\n'
-  printf '$ ./build/FileSystem  # 第二个终端选择 N 并登录 root\n'
+  printf '\n>>> 启动第二个终端，读取主终端创建的共享文件，并追加内容\n'
+  printf '$ ./build/FileSystem  # 第二个终端选择 N，登录 root/root，读写 /collab.txt\n'
   set +e
   (
     cd "$REPO_ROOT"
@@ -70,7 +70,11 @@ probe_multi_terminal() {
 N
 root
 root
-users
+open /collab.txt rw
+read /collab.txt
+append /collab.txt _from_terminal2
+close /collab.txt
+create /terminal2_note synced
 logout
 EOF
   ) >"$raw_log" 2>&1
@@ -78,7 +82,11 @@ EOF
   set -e
   perl -pe 's/\e\[[0-9;?]*[ -\/]*[@-~]//g' <"$raw_log"
   if [[ "$status" -ne 0 ]]; then
-    printf '多端挂载验证失败：第二个终端应能成功挂载并执行命令。\n'
+    printf '多端交互验证失败：第二个终端应能成功挂载并读写共享文件。\n'
+    exit 1
+  fi
+  if ! grep -q 'main_terminal' "$raw_log"; then
+    printf '多端交互验证失败：第二个终端没有读到主终端写入的内容。\n'
     exit 1
   fi
   pause
@@ -92,7 +100,6 @@ send "root" "输入密码 root"
 section "1. 命令菜单、默认用户与日志开关"
 send "help" "展示命令菜单"
 send "users" "展示 root 与 usr1-usr8 默认用户；前面的 Y 初始化已经完成格式化"
-probe_multi_terminal
 send "log" "打开底层读写日志"
 send "log" "关闭底层读写日志"
 
@@ -193,7 +200,7 @@ send "deldir /tree" "递归删除目录"
 send "df" "删除后查看空间回收"
 send "cd /tree" "确认目录已不存在"
 
-section "9. delfile/delete、userdel、clear、logout"
+section "9. delfile/delete、userdel、clear"
 send "create /tmpdel bye" "创建待删除文件"
 send "open /tmpdel rw" "打开并读取待删除文件"
 send "read /tmpdel" "读取待删除文件"
@@ -205,6 +212,17 @@ send "userdel guest" "删除新增用户 guest"
 send "login guest" "尝试登录已删除用户"
 send "guest2" "输入 guest 密码，应提示用户不存在"
 send "clear" "演示清屏命令"
+
+section "10. 多端交互演示"
+send "create /collab.txt main_terminal" "主终端创建共享文件 /collab.txt"
+send "open /collab.txt rw" "主终端以读写模式打开共享文件"
+send "read /collab.txt" "主终端先读取自己的初始内容"
+demo_multi_terminal_interaction
+send "read /collab.txt" "主终端再次读取，确认第二终端追加内容已同步"
+send "close /collab.txt" "主终端关闭共享文件"
+send "open /terminal2_note r" "主终端打开第二终端创建的文件"
+send "read /terminal2_note" "确认主终端能看到第二终端新建文件"
+send "close /terminal2_note" "关闭第二终端创建的文件"
 send "logout" "退出系统并保存文件卷"
 
 exec 3>&-

@@ -7,9 +7,12 @@
 #include "session.h"
 #include "virtual_disk.h"
 
-// 树形用户管理。
-// 上可以读写下。下只可以读上。
-// 通过在用户信息中添加一个parent字段来实现。
+// 用户/组管理存储在虚拟卷内部的 USER_TYPE 文件中：
+// user_info 是 userEntry 数组，group_info 是 groupEntry 数组。
+// 这样新增用户、修改密码、加入用户组都能随 MyFileSystem 持久化。
+//
+// 原项目保留了树形用户管理：用户记录中的 parent 表示管理关系，
+// 上级用户可以管理下级用户的文件；v3 又叠加了 UNIX-like owner/group/other 权限。
 static int group_info_id() { return VirtualDisk::instance().superBlockAt()->group_info_id; }
 
 static bool get_parent(const char *worker, char *buf) {
@@ -29,7 +32,9 @@ static bool get_parent(const char *worker, char *buf) {
   return false;
 }
 
-// 检查用户名和密码是否匹配
+// 检查用户名和密码是否匹配。
+// user_info 是虚拟卷内部文件，所以登录校验读取的是 MyFileSystem 中的用户记录，
+// 不是宿主机 /etc/passwd 或 Linux 账户。
 static bool check(const char *name, const char *passwd) {
   inode *n = VirtualDisk::instance().inodeAt(VirtualDisk::instance().superBlockAt()->user_info_id);
   int len = n->length / sizeof(userEntry);
@@ -40,6 +45,7 @@ static bool check(const char *name, const char *passwd) {
 
     if (strcmp(entry.user_name, name) == 0) {
       if (strcmp(passwd, entry.user_passwd) == 0) {
+        // 登录成功只改变当前终端 Session，不会影响其它终端。
         Session::instance().setCurrentUser(entry);
         return true;
       } else {
@@ -89,6 +95,8 @@ static void change_parent(const char *name, const char *parent) {
 bool Exist(const char *name) { return exist(name) >= 0; }
 
 bool LogIn(const char *name, const char *passwd) {
+  // login 只改变当前终端的 Session.currentUser。
+  // 多终端同时运行时，另一个终端登录的用户不会被这里覆盖。
   std::string n, p;
 
   if (name != nullptr) {
@@ -137,7 +145,9 @@ bool Validate(const char *owner, const char *worker) {
   return strcmp(owner, worker) == 0;
 }
 
-// 新增用户就是在user_info中添加一个userEntry。
+// 【验收讲解】新增用户就是在 user_info 文件中追加一个 userEntry。
+// 因为 user_info 本身是虚拟磁盘中的 USER_TYPE 文件，所以 format 后会重建，
+// open 已有文件卷时则能恢复上次保存的用户和密码。
 bool UserAdd(const char *name, const char *passwd, const char *parent) {
   if (exist(name) >= 0) {
     fprintf(stderr, "该用户已存在.\n");
@@ -159,7 +169,7 @@ bool UserAdd(const char *name, const char *passwd, const char *parent) {
   memcpy(entry.user_name, name, name_len);
   memcpy(entry.user_passwd, passwd, passwd_len);
   memcpy(entry.parent, parent, parent_len);
-  // 把信息append到user_info_id中
+  // 把信息 append 到 user_info 文件中；这是一个持久化的定长记录表。
   FileService::instance().append(VirtualDisk::instance().superBlockAt()->user_info_id, sizeof(entry),
                                  (const char *)&entry);
   return true;
@@ -200,6 +210,8 @@ bool UserDel(const char *name) {
 }
 
 bool UserPasswd(const char *name, const char *passwd) {
+  // passwd 修改的是 user_info 中的定长 userEntry 记录。
+  // root 可以修改任何虚拟用户密码；普通用户只能修改自己的密码。
   int index = exist(name);
   if (index < 0) {
     fprintf(stderr, "该用户不存在\n");
@@ -212,6 +224,7 @@ bool UserPasswd(const char *name, const char *passwd) {
   }
 
   const char *current = GetCurrentUser()->user_name;
+  // root 可以改任意用户密码；普通用户只能改自己的密码。
   if (strcmp(current, "root") != 0 && strcmp(current, name) != 0) {
     fprintf(stderr, "无权限\n");
     return false;
@@ -250,6 +263,8 @@ bool ShowUsers() {
 }
 
 bool GroupAdd(const char *name) {
+  // groupadd 不是创建宿主机用户组，而是在虚拟文件系统 group_info 中写入组记录。
+  // group_info 的持久化方式与 user_info 一样，都是 USER_TYPE 文件中的定长数组。
   int gid = group_info_id();
   if (gid <= 0) {
     fprintf(stderr, "组信息不存在\n");
@@ -272,6 +287,8 @@ bool GroupAdd(const char *name) {
     }
   }
 
+  // group_info 中 user_name 为空的记录表示“组本身”；
+  // user_name 非空的记录表示“某用户属于某组”。
   groupEntry entry;
   memset(&entry, 0, sizeof(entry));
   strncpy(entry.group_name, name, MAX_NAME_LENGTH - 1);
@@ -281,6 +298,7 @@ bool GroupAdd(const char *name) {
 
 bool UserInGroup(const char *user, const char *group) {
   if (strcmp(user, "root") == 0) {
+    // root 被视为属于所有组，简化管理员操作。
     return true;
   }
 
@@ -303,6 +321,8 @@ bool UserInGroup(const char *user, const char *group) {
 }
 
 bool UserModGroup(const char *user, const char *group) {
+  // usermod user group 通过追加 groupEntry 建立“用户属于组”的关系。
+  // AccessControl 判断 group 权限时，会查询这些成员记录。
   if (strlen(GetCurrentUser()->user_name) > 0 &&
       strcmp(GetCurrentUser()->user_name, "root") != 0) {
     fprintf(stderr, "无权限\n");

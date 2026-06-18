@@ -799,7 +799,8 @@ saved
 | `6` | 用户、用户组、`chmod/chgrp` 文件访问控制 |
 | `7` | 目录 `r/w/x` 权限分离 |
 | `8` | 递归删除与空间回收 |
-| `9` | `delfile/delete`、`userdel`、`clear` 和 `logout` |
+| `9` | `delfile/delete`、`userdel` 和 `clear` |
+| `10` | 多终端命令级协同：第二终端读写共享文件，主终端同步看到变更，然后 `logout` |
 
 快速预演使用 `./scripts/demo_acceptance.sh --fast`。该脚本适合验收现场展示；自动判定正确性仍以 `./scripts/run_stage0_tests.sh` 为准。
 
